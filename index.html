@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#9ed8ff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Lily Leap</title>
+<style>
+  :root {
+    --ink: #213047;
+    --cream: #fff8ec;
+    --accent: #ff7a59;
+    --leaf: #4cbf5a;
+    --gem: #3fd6f2;
+    --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9ed8ff; touch-action: none;
+    -webkit-user-select: none; user-select: none; font-family: var(--font); color: var(--ink); }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .layer { position: fixed; inset: 0; pointer-events: none; }
+  button { font-family: var(--font); pointer-events: auto; cursor: pointer; border: 0; }
+
+  /* HUD */
+  #hud { padding: calc(env(safe-area-inset-top) + 14px) 16px 0; display: flex; justify-content: space-between; align-items: flex-start; opacity: 0; transition: opacity .3s; }
+  #hud.show { opacity: 1; }
+  #score { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 10px); text-align: center;
+    font-size: 64px; font-weight: 900; color: #fff; text-shadow: 0 4px 0 rgba(33,48,71,.35); letter-spacing: -1px; }
+  #score.bump { animation: bump .18s ease-out; }
+  @keyframes bump { 50% { transform: scale(1.18); } }
+  #combo { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 84px); text-align: center;
+    font-size: 18px; font-weight: 800; color: #fff6b0; text-shadow: 0 2px 0 rgba(33,48,71,.35); opacity: 0; transition: opacity .2s; }
+  #combo.show { opacity: 1; }
+  .pill { background: rgba(255,255,255,.88); border-radius: 999px; padding: 6px 12px 6px 8px; font-weight: 800; font-size: 17px;
+    display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 0 rgba(33,48,71,.18); }
+  .gem-ico { width: 16px; height: 16px; background: linear-gradient(135deg, #a9f3ff, var(--gem) 55%, #1a95b8); transform: rotate(45deg); border-radius: 3px; display: inline-block; margin: 0 3px; }
+  #pauseBtn, #muteBtn { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.88); font-size: 18px; box-shadow: 0 3px 0 rgba(33,48,71,.18); color: var(--ink); }
+
+  /* Danger vignette */
+  #danger { box-shadow: inset 0 0 90px 30px rgba(255,60,60,.85); opacity: 0; }
+
+  /* Pops */
+  .pop { position: fixed; transform: translate(-50%, -50%); font-weight: 900; font-size: 22px; color: #fff; white-space: nowrap;
+    text-shadow: 0 3px 0 rgba(33,48,71,.4); animation: pop .9s ease-out forwards; pointer-events: none; }
+  .pop.perfect { color: #fff6b0; font-size: 26px; }
+  .pop.gem { color: #b8f6ff; }
+  .pop.close { color: #ffc2b0; font-size: 18px; }
+  @keyframes pop { 0% { opacity: 0; transform: translate(-50%,-30%) scale(.6); } 15% { opacity: 1; transform: translate(-50%,-60%) scale(1.15); }
+    30% { transform: translate(-50%,-70%) scale(1); } 100% { opacity: 0; transform: translate(-50%,-180%) scale(1); } }
+
+  #banner { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); font-size: 30px; font-weight: 900; color: #fff;
+    text-shadow: 0 4px 0 rgba(33,48,71,.35); opacity: 0; pointer-events: none; text-align: center; }
+  #banner small { display: block; font-size: 15px; opacity: .9; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; }
+  #banner.show { animation: banner 2.2s ease-out forwards; }
+  @keyframes banner { 0% { opacity: 0; transform: translate(-50%,-30%) scale(.8);} 12% { opacity: 1; transform: translate(-50%,-50%) scale(1.05);} 20% { transform: translate(-50%,-50%) scale(1);} 80% { opacity: 1;} 100% { opacity: 0; transform: translate(-50%,-70%);} }
+
+  #hint { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translateX(-50%);
+    font-weight: 900; font-size: 20px; color: #fff; text-shadow: 0 3px 0 rgba(33,48,71,.35); opacity: 0; transition: opacity .3s; text-align: center; }
+  #hint.show { opacity: 1; animation: breathe 1s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: translateX(-50%) scale(1.08); } }
+
+  /* Menu */
+  #menu { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: calc(env(safe-area-inset-top) + 7vh) 20px calc(env(safe-area-inset-bottom) + 34px); transition: opacity .35s; }
+  #menu.hide, #over.hide, #shop.hide { opacity: 0; pointer-events: none !important; }
+  #menu.hide * , #over.hide *, #shop.hide * { pointer-events: none !important; }
+  .title { text-align: center; }
+  .title h1 { margin: 0; font-size: clamp(52px, 15vw, 84px); line-height: .9; font-weight: 900; color: #fff; letter-spacing: -2px;
+    text-shadow: 0 5px 0 #3d9c4b, 0 9px 0 rgba(33,48,71,.25); transform: rotate(-3deg); }
+  .title h1 span { display: block; color: #fff6b0; text-shadow: 0 5px 0 #e0873a, 0 9px 0 rgba(33,48,71,.25); transform: translateX(18px); }
+  .title p { margin: 18px 0 0; font-weight: 800; color: #fff; text-shadow: 0 2px 0 rgba(33,48,71,.3); font-size: 15px; }
+  .menu-bottom { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
+  .tap-big { font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 rgba(33,48,71,.35); animation: breathe2 1.1s ease-in-out infinite; }
+  @keyframes breathe2 { 50% { transform: scale(1.08); } }
+  .row-btns { display: flex; gap: 10px; }
+  .btn { background: var(--cream); color: var(--ink); font-weight: 900; font-size: 17px; padding: 12px 20px; border-radius: 16px;
+    box-shadow: 0 5px 0 rgba(33,48,71,.25); transition: transform .08s; }
+  .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(33,48,71,.25); }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 5px 0 #c4502f; font-size: 22px; padding: 14px 30px; }
+  .btn.gemcost { background: #2ab7d6; color: #fff; box-shadow: 0 5px 0 #1a7f99; }
+  .btn[disabled] { opacity: .45; }
+  .stats { display: flex; gap: 10px; }
+
+  /* Game over */
+  #over { display: flex; align-items: center; justify-content: center; background: rgba(20,30,50,.25); transition: opacity .3s; }
+  .card { background: var(--cream); border-radius: 26px; padding: 22px 22px 20px; width: min(86vw, 340px); text-align: center;
+    box-shadow: 0 10px 0 rgba(33,48,71,.25); pointer-events: auto; animation: cardIn .35s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes cardIn { from { transform: translateY(40px) scale(.9); opacity: 0; } }
+  .card h2 { margin: 0; font-size: 18px; letter-spacing: 2px; text-transform: uppercase; color: #8a93a3; }
+  .card .reason { margin: 4px 0 6px; font-size: 22px; font-weight: 900; }
+  .card .big { font-size: 72px; font-weight: 900; line-height: 1; margin: 6px 0; }
+  .card .newbest { display: inline-block; background: #ffd34d; color: #6b4a00; border-radius: 999px; padding: 4px 12px; font-weight: 900; font-size: 14px; animation: breathe2 .8s infinite; }
+  .card .sub { display: flex; justify-content: center; gap: 18px; margin: 12px 0 16px; font-weight: 800; color: #5b6677; }
+  .card .sub b { display: block; color: var(--ink); font-size: 22px; }
+  .card .actions { display: flex; flex-direction: column; gap: 10px; }
+  .card .actions .row-btns { justify-content: center; }
+
+  /* Shop */
+  #shop { display: flex; align-items: center; justify-content: center; background: rgba(20,30,50,.35); transition: opacity .3s; }
+  #shop .card { width: min(92vw, 400px); max-height: 82vh; display: flex; flex-direction: column; }
+  .shop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .shop-head h3 { margin: 0; font-size: 24px; font-weight: 900; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; overflow-y: auto; padding: 4px; }
+  .skin { background: #fff; border-radius: 16px; padding: 10px 6px 8px; box-shadow: 0 4px 0 rgba(33,48,71,.15); display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 800; font-size: 13px; color: var(--ink); border: 3px solid transparent; }
+  .skin.equipped { border-color: var(--leaf); }
+  .skin.locked .swatch { filter: grayscale(.25) brightness(.92); opacity: .8; }
+  .skin.shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-5px);} 75% { transform: translateX(5px);} }
+  .swatch { width: 54px; height: 44px; border-radius: 50% 50% 44% 44%; position: relative; }
+  .swatch::before, .swatch::after { content: ""; position: absolute; top: -7px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 5px var(--c), inset 4px 0 0 9px #222; }
+  .swatch::before { left: 6px; } .swatch::after { right: 6px; }
+  .skin .price { font-size: 12px; color: #5b6677; display: flex; align-items: center; }
+  .skin .price .gem-ico { width: 10px; height: 10px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="danger" class="layer"></div>
+
+<div id="hud" class="layer">
+  <span class="pill"><span class="gem-ico"></span><span id="gemCount">0</span></span>
+  <div id="score">0</div>
+  <div id="combo">PERFECT x2</div>
+  <button id="muteBtn" aria-label="Toggle sound">🔊</button>
+</div>
+
+<div id="hint">Tap to hop!</div>
+<div id="banner"></div>
+
+<div id="menu" class="layer">
+  <div class="title">
+    <h1>LILY<span>LEAP</span></h1>
+    <p>Hop the pads · don't linger · don't drift</p>
+  </div>
+  <div class="menu-bottom">
+    <div class="stats">
+      <span class="pill">🏆 <span id="menuBest">0</span></span>
+      <span class="pill"><span class="gem-ico"></span><span id="menuGems">0</span></span>
+    </div>
+    <div class="tap-big">Tap to play</div>
+    <div class="row-btns">
+      <button class="btn" id="skinsBtn">🐸 Skins</button>
+      <button class="btn" id="menuMute">🔊 Sound</button>
+    </div>
+  </div>
+</div>
+
+<div id="over" class="layer hide">
+  <div class="card">
+    <h2>Splash!</h2>
+    <div class="reason" id="reason">You missed the pad</div>
+    <div class="big" id="finalScore">0</div>
+    <div id="newBest" class="newbest" style="display:none">NEW BEST!</div>
+    <div class="sub">
+      <div>Best<b id="overBest">0</b></div>
+      <div>Gems earned<b id="overGems">+0</b></div>
+    </div>
+    <div class="actions">
+      <button class="btn gemcost" id="reviveBtn">Keep going · <span class="gem-ico"></span><span id="reviveCost">20</span></button>
+      <button class="btn primary" id="retryBtn">Play again</button>
+      <div class="row-btns">
+        <button class="btn" id="overSkins">🐸 Skins</button>
+        <button class="btn" id="homeBtn">🏠 Home</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="shop" class="layer hide">
+  <div class="card">
+    <div class="shop-head">
+      <h3>Skins</h3>
+      <span class="pill"><span class="gem-ico"></span><span id="shopGems">0</span></span>
+    </div>
+    <div class="grid" id="skinGrid"></div>
+    <div style="margin-top:14px"><button class="btn primary" id="shopClose">Done</button></div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
