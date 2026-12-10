@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#9ed8ff">
+<meta name="theme-color" content="#bfe6cf">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Lily Leap</title>
-<meta name="claude:search" content="Lily Leap is a one-tap low-poly 3D mobile game where a frog hops across drifting lily pads on an endless river. Tap to hop, land in the centre for perfect combos, and keep moving before pads sink or the current sweeps you away. Collect gems to unlock frog skins as the river shifts from morning to night. An endless arcade hopper in the style of casual hyper-casual phone games.">
+<title>Tongue Swing</title>
+<meta name="claude:search" content="Tongue Swing is a one-thumb low-poly 3D mobile game where a frog swings through a jungle swamp by its sticky tongue. Hold to latch onto glowing flowers and swing, release to fling forward, and chain perfect flings for combos while dodging thorn balls and the swamp below. Eat fireflies for gems to unlock frog skins. An endless grappling swing arcade game.">
 <style>
   :root {
     --ink: #213047;
@@ -18,7 +18,7 @@
     --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #9ed8ff; touch-action: none;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6cf; touch-action: none;
     -webkit-user-select: none; user-select: none; font-family: var(--font); color: var(--ink); }
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .layer { position: fixed; inset: 0; pointer-events: none; }
@@ -128,13 +128,13 @@
   <button id="muteBtn" aria-label="Toggle sound">🔊</button>
 </div>
 
-<div id="hint">Tap to hop!</div>
+<div id="hint">Hold to grab · let go to fling!</div>
 <div id="banner"></div>
 
 <div id="menu" class="layer">
   <div class="title">
-    <h1>LILY<span>LEAP</span></h1>
-    <p>Hop the pads · don't linger · don't drift</p>
+    <h1>TONGUE<span>SWING</span></h1>
+    <p>Hold to grab · let go to fling</p>
   </div>
   <div class="menu-bottom">
     <div class="stats">
@@ -152,7 +152,7 @@
 <div id="over" class="layer hide">
   <div class="card">
     <h2>Splash!</h2>
-    <div class="reason" id="reason">You missed the pad</div>
+    <div class="reason" id="reason">You fell in the swamp</div>
     <div class="big" id="finalScore">0</div>
     <div id="newBest" class="newbest" style="display:none">NEW BEST!</div>
     <div class="sub">

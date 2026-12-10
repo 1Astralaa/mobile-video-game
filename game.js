@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 /* =========================================================================
-   LILY LEAP — a one-tap low-poly hopper
-   Tap to hop forward. Land on the drifting lily pads.
-   Pads sink if you wait too long; the current sweeps you into the banks.
+   TONGUE SWING: a one-thumb low-poly swinging game
+   Hold to shoot your tongue at a glowing flower and swing.
+   Let go to fling yourself forward. Don't fall in the swamp.
    ========================================================================= */
 
 const $ = (id) => document.getElementById(id);
@@ -13,22 +13,31 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /* ---------------- Save data ---------------- */
-const SAVE_KEY = 'lilyleap.v1';
-let stored = {};
-try { stored = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch { stored = {}; }
-const save = Object.assign({ best: 0, gems: 0, owned: ['pip'], skin: 'pip', muted: false, plays: 0 }, stored);
+const SAVE_KEY = 'tongueswing.v1';
+let stored = null;
+try { stored = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { stored = null; }
+if (!stored) {
+  // carry gems & skins over from the earlier Lily Leap build
+  try {
+    const old = JSON.parse(localStorage.getItem('lilyleap.v1') || 'null');
+    if (old) stored = { gems: old.gems || 0, owned: old.owned || ['pip'], skin: old.skin || 'pip', muted: !!old.muted };
+  } catch { /* ignore */ }
+}
+const save = Object.assign({ best: 0, bestDist: 0, gems: 0, owned: ['pip'], skin: 'pip', muted: false, plays: 0 }, stored || {});
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 /* ---------------- Tunables ---------------- */
-const ROW_GAP = 2.3;      // distance between rows
-const DEATH_X = 3.2;      // carried past this → swept away
-const BANK_X = 3.55;      // inner edge of the river banks
-const FADE_A = 3.35, FADE_B = 3.95; // pads shrink as they slide under banks
-const WRAP = 4.6;         // pads wrap around at ±WRAP
-const HOP_TIME = 0.26;
-const HOP_HEIGHT = 1.15;
-const ROWS_AHEAD = 18;
+const GRAV = 26;
+const MAX_SPEED = 30;
+const TONGUE_RANGE = 10.5;
+const PUMP = 5;           // swing assist while hanging
+const REEL = 1.3;         // tongue shortens while held → faster swing
+const MIN_ROPE = 3.2;
+const CANOPY_Y = 21.5;
+const CEIL_Y = 19.2;
+const METRES_PER_UNIT = 0.5;
 const REVIVE_COST = 20;
+const STEP = 1 / 120;
 
 const SKINS = [
   { id: 'pip', name: 'Pip', cost: 0, body: 0x5cc64a, belly: 0xd8f59a },
@@ -43,12 +52,12 @@ const SKINS = [
 ];
 
 const PHASES = [
-  { name: 'Morning', icon: '🌅', sky: 0xffd8b0, water: 0x56c6c4, bank: 0x9ccf68, leaf: 0x5aae4c, sun: 0xfff0d8, sunI: 2.3, hemi: 1.15 },
-  { name: 'Midday', icon: '☀️', sky: 0x9fd9ff, water: 0x32a8d0, bank: 0x7cc95a, leaf: 0x3d9d49, sun: 0xffffff, sunI: 2.6, hemi: 1.2 },
-  { name: 'Sunset', icon: '🌇', sky: 0xff9d7e, water: 0x4c7cb0, bank: 0x93a85a, leaf: 0x5f873b, sun: 0xffb27a, sunI: 2.1, hemi: 1.0 },
-  { name: 'Night', icon: '🌙', sky: 0x1d2850, water: 0x1f4068, bank: 0x2f5a4c, leaf: 0x23483b, sun: 0xa6b8ff, sunI: 1.0, hemi: 0.65 },
+  { name: 'Misty Morning', icon: '🌿', sky: 0xbfe6cf, water: 0x3f8f7a, leaf: 0x3f9a4f, leaf2: 0x5bb85a, trunk: 0x7a5a3e, sun: 0xfff4dc, sunI: 2.2, hemi: 1.2 },
+  { name: 'Golden Hour', icon: '🌇', sky: 0xffcf8f, water: 0x5f8a5a, leaf: 0x5f8f3a, leaf2: 0x8cb04a, trunk: 0x8a5a36, sun: 0xffc07a, sunI: 2.4, hemi: 1.05 },
+  { name: 'Dusk', icon: '🌆', sky: 0xb889c4, water: 0x3d5a78, leaf: 0x3f6a52, leaf2: 0x5a8a5f, trunk: 0x5f4a52, sun: 0xffa0c0, sunI: 1.6, hemi: 0.9 },
+  { name: 'Firefly Night', icon: '🌙', sky: 0x16223f, water: 0x1a3550, leaf: 0x1f4038, leaf2: 0x2f5a48, trunk: 0x3a3040, sun: 0xa6b8ff, sunI: 0.9, hemi: 0.6 },
 ];
-const ROWS_PER_PHASE = 40;
+const UNITS_PER_PHASE = 400; // 200 m
 
 /* ---------------- Renderer / scene ---------------- */
 const canvas = $('c');
@@ -59,17 +68,16 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PHASES[0].sky);
-scene.fog = new THREE.Fog(PHASES[0].sky, 22, 52);
+scene.fog = new THREE.Fog(PHASES[0].sky, 26, 80);
 
-const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
-let camDist = 16;
-
-const hemi = new THREE.HemisphereLight(0xffffff, 0x557755, 1.1);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
+let camDist = 26;
+const hemi = new THREE.HemisphereLight(0xffffff, 0x446644, 1.2);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 2.3);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 12, bottom: -12, near: 1, far: 40 });
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 });
 sun.shadow.bias = -0.0015;
 scene.add(sun, sun.target);
 
@@ -77,8 +85,9 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // Keep the river (plus a bit of bank) visible on any screen shape.
-  camDist = clamp(4.0 / (Math.tan(THREE.MathUtils.degToRad(20)) * camera.aspect), 13, 27);
+  const k = 2 * Math.tan(THREE.MathUtils.degToRad(25));
+  // show at least 12 units across and 21 units tall, whatever the screen
+  camDist = Math.max(12 / (k * camera.aspect), 21 / k);
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -91,30 +100,30 @@ const G = {
   box: new THREE.BoxGeometry(1, 1, 1),
   cone: new THREE.ConeGeometry(1, 1, 6),
   cyl: new THREE.CylinderGeometry(1, 1, 1, 7),
+  cyl6: new THREE.CylinderGeometry(1, 1.15, 1, 6),
   dodec: new THREE.DodecahedronGeometry(1, 0),
   octa: new THREE.OctahedronGeometry(1, 0),
   tetra: new THREE.TetrahedronGeometry(1, 0),
-  pad: new THREE.CylinderGeometry(1, 1, 0.12, 11, 1, false, 0.35, Math.PI * 2 - 0.7),
-  log: new THREE.CylinderGeometry(0.36, 0.36, 1, 7).rotateZ(Math.PI / 2),
-  logEnd: new THREE.CylinderGeometry(0.3, 0.3, 0.02, 7).rotateZ(Math.PI / 2),
-  ring: new THREE.RingGeometry(0.82, 1, 18).rotateX(-Math.PI / 2),
+  pad: new THREE.CylinderGeometry(1, 1, 0.14, 12, 1, false, 0.35, Math.PI * 2 - 0.7),
+  vine: new THREE.CylinderGeometry(0.06, 0.06, 1, 5).translate(0, -0.5, 0), // hangs down from its origin
+  tongue: new THREE.CylinderGeometry(0.09, 0.07, 1, 6).translate(0, 0.5, 0).rotateZ(-Math.PI / 2), // points +x
+  ring: new THREE.TorusGeometry(1, 0.06, 5, 20),
+  flag: (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1.4, -0.45, 0, 0, -0.9, 0], 3)); g.computeVertexNormals(); return g; })(),
 };
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0, ...o });
 const M = {
-  bank: mat(PHASES[0].bank),
-  bank2: mat(PHASES[0].bank),
-  dirt: mat(0xb48a5a),
-  rock: mat(0x9aa0a8),
-  trunk: mat(0x8a5a36),
-  leaf: mat(PHASES[0].leaf),
-  leaf2: mat(PHASES[0].leaf),
-  flower: mat(0xff8fb8),
-  flowerC: mat(0xffe066),
-  reed: mat(0x6a9a3a),
-  log: mat(0x9b6a3c),
-  logEnd: mat(0xe0b07a),
-  gem: mat(0x45dcf5, { emissive: 0x0f7f99, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.1 }),
-  lotus: mat(0xffb3d1, { emissive: 0x803050, emissiveIntensity: 0.3 }),
+  leaf: mat(PHASES[0].leaf), leaf2: mat(PHASES[0].leaf2), trunk: mat(PHASES[0].trunk),
+  vine: mat(0x4f7a2f), rock: mat(0x7d8a80), reed: mat(0x5f8a3a),
+  bulb: mat(0xffd84d, { emissive: 0xffa020, emissiveIntensity: 0.7 }),
+  bulbPetal: mat(0xff7fb0, { emissive: 0x802040, emissiveIntensity: 0.35 }),
+  pad: mat(0x6fd05a), padFlower: mat(0xff8fc0, { emissive: 0x803050, emissiveIntensity: 0.3 }),
+  thorn: mat(0x7a2a2a), spike: mat(0xe8d8c0),
+  fly: mat(0xfff27a, { emissive: 0xffe040, emissiveIntensity: 1.2 }),
+  gold: mat(0xffc533, { emissive: 0xff9900, emissiveIntensity: 0.8, metalness: 0.3, roughness: 0.4 }),
+  wing: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
+  tongue: mat(0xff5d8f, { roughness: 0.5 }),
+  ring: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+  pole: mat(0xe8e0d0), flag: mat(0xff4d5e, { side: THREE.DoubleSide }),
 };
 
 function mesh(geo, material, sx, sy, sz, x = 0, y = 0, z = 0, shadow = true) {
@@ -127,20 +136,20 @@ function mesh(geo, material, sx, sy, sz, x = 0, y = 0, z = 0, shadow = true) {
 }
 
 /* ---------------- Water ---------------- */
-const WATER_W = 18, WATER_L = 70;
-const waterGeo = new THREE.PlaneGeometry(WATER_W, WATER_L, WATER_W, WATER_L).rotateX(-Math.PI / 2).toNonIndexed();
+const WATER_W = 90, WATER_D = 80;
+const waterGeo = new THREE.PlaneGeometry(WATER_W, WATER_D, 60, 40).rotateX(-Math.PI / 2).toNonIndexed();
 const waterBase = waterGeo.attributes.position.array.slice();
-const waterMat = new THREE.MeshStandardMaterial({ color: PHASES[0].water, flatShading: true, roughness: 0.35, metalness: 0.05 });
+const waterMat = new THREE.MeshStandardMaterial({ color: PHASES[0].water, flatShading: true, roughness: 0.3, metalness: 0.1 });
 const water = new THREE.Mesh(waterGeo, waterMat);
 water.receiveShadow = true;
 scene.add(water);
-
+const WATER_STEP = WATER_W / 60;
 function updateWater(t) {
   const p = waterGeo.attributes.position.array;
-  const ox = water.position.x, oz = water.position.z;
+  const ox = water.position.x;
   for (let i = 0; i < p.length; i += 3) {
-    const x = waterBase[i] + ox, z = waterBase[i + 2] + oz;
-    p[i + 1] = Math.sin(x * 1.1 + t * 1.4) * 0.07 + Math.cos(z * 0.8 + t * 1.1 + x * 0.3) * 0.08;
+    const x = waterBase[i] + ox, z = waterBase[i + 2];
+    p[i + 1] = Math.sin(x * 0.7 + t * 1.3) * 0.12 + Math.cos(z * 0.9 + t * 1.1 + x * 0.2) * 0.1;
   }
   waterGeo.attributes.position.needsUpdate = true;
 }
@@ -154,7 +163,6 @@ function buildFrog(skin) {
   const eye = mat(skin.eye ?? 0xffffff, skin.glowEyes ? { emissive: skin.eye, emissiveIntensity: 0.9 } : {});
   const dark = mat(0x18181f);
   const blush = mat(0xff8fa8);
-
   g.add(mesh(G.ico1, body, 0.42, 0.31, 0.48, 0, 0.34, 0));
   g.add(mesh(G.ico1, belly, 0.33, 0.21, 0.34, 0, 0.27, -0.13));
   g.add(mesh(G.ico1, body, 0.34, 0.25, 0.3, 0, 0.5, -0.22));
@@ -178,271 +186,270 @@ function buildFrog(skin) {
     }
     g.add(mesh(G.octa, mat(0xff3b6b), 0.04, 0.05, 0.04, 0, 0.82, -0.28));
   } else if (skin.hat === 'leaf') {
-    const lm = mat(0x3f9e3a);
-    const leaf = mesh(G.pad, lm, 0.36, 0.5, 0.36, 0, 0.8, -0.12);
+    const leaf = mesh(G.pad, mat(0x3f9e3a), 0.36, 0.5, 0.36, 0, 0.8, -0.12);
     leaf.rotation.set(0.15, 0.8, 0.1);
     g.add(leaf, mesh(G.cyl, mat(0x6b8a2a), 0.015, 0.12, 0.015, 0, 0.88, -0.12));
   }
-  g.scale.setScalar(1.12);
   return g;
 }
 
-const frogRoot = new THREE.Group();
-const frogSquash = new THREE.Group();
+const FROG_SCALE = 1.9;
+const frogRoot = new THREE.Group();   // position + pitch (rotation.z)
+const frogSquash = new THREE.Group(); // squash & stretch
+const frogFace = new THREE.Group();   // turns the model to face +x
+frogFace.rotation.y = -Math.PI / 2;
+frogFace.scale.setScalar(FROG_SCALE);
 frogRoot.add(frogSquash);
+frogSquash.add(frogFace);
+frogSquash.position.y = -0.45 * FROG_SCALE; // pivot around the body centre
 scene.add(frogRoot);
 let frogModel = null;
 function equipSkin(id) {
   const skin = SKINS.find((s) => s.id === id) || SKINS[0];
-  if (frogModel) {
-    frogSquash.remove(frogModel);
-    frogModel.traverse((o) => { if (o.material) o.material.dispose(); });
-  }
+  if (frogModel) { frogFace.remove(frogModel); frogModel.traverse((o) => { if (o.material) o.material.dispose(); }); }
   frogModel = buildFrog(skin);
-  frogSquash.add(frogModel);
+  frogFace.add(frogModel);
 }
 equipSkin(save.skin);
 
-// soft blob shadow helper so the frog reads well mid-air
-const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 12).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
-scene.add(blob);
+const tongue = new THREE.Mesh(G.tongue, M.tongue);
+tongue.visible = false;
+scene.add(tongue);
+const tongueTip = mesh(G.ico0, M.tongue, 0.18, 0.18, 0.18);
+tongue.add(tongueTip);
 
-/* ---------------- World rows ---------------- */
-const rows = new Map(); // index → row
-let highestRow = -1;
-let lastDir = 1;
-let lastSpeed = 0;
-const sinkTimeAt = (row) => lerp(3.0, 1.45, Math.min(1, row / 170));
+const targetRing = new THREE.Mesh(G.ring, M.ring);
+targetRing.visible = false;
+scene.add(targetRing);
 
-function addDecor(row, side) {
-  const z = row.z;
-  const sx = side;
-  const g = row.group;
-  // terraced bank slab
-  const h = rand(0.25, 0.45);
-  const slab = mesh(G.box, Math.random() < 0.5 ? M.bank : M.bank2, 5, 1.2, ROW_GAP + 0.02, sx * (BANK_X + 2.5), h - 0.6, z, false);
-  g.add(slab);
-  g.add(mesh(G.box, M.dirt, 0.25, 0.9, ROW_GAP + 0.02, sx * (BANK_X + 0.1), h - 0.5, z, false));
-  // edge rocks
-  if (Math.random() < 0.55) {
-    const r = rand(0.18, 0.38);
-    const rock = mesh(G.dodec, M.rock, r, r * rand(0.6, 0.9), r, sx * (BANK_X + rand(-0.05, 0.25)), h * 0.5, z + rand(-0.8, 0.8));
-    rock.rotation.set(rand(0, 3), rand(0, 3), 0);
-    g.add(rock);
-  }
-  // reeds in the shallows
-  if (Math.random() < 0.4) {
-    for (let k = 0; k < 3; k++) {
-      const reed = mesh(G.cone, M.reed, 0.04, rand(0.6, 1.0), 0.04, sx * (BANK_X - rand(0.05, 0.25)), 0.35, z + rand(-0.9, 0.9), false);
-      reed.rotation.z = rand(-0.2, 0.2);
-      g.add(reed);
-    }
-  }
-  // trees & bushes
-  const items = Math.random() < 0.75 ? (Math.random() < 0.4 ? 2 : 1) : 0;
-  for (let k = 0; k < items; k++) {
-    const x = sx * (BANK_X + rand(0.8, 3.6));
-    const zz = z + rand(-0.9, 0.9);
-    const kind = Math.random();
-    if (kind < 0.45) { // pine
-      const s = rand(0.8, 1.3);
-      g.add(mesh(G.cyl, M.trunk, 0.09 * s, 0.5 * s, 0.09 * s, x, h + 0.25 * s, zz));
-      g.add(mesh(G.cone, M.leaf, 0.55 * s, 1.0 * s, 0.55 * s, x, h + 0.9 * s, zz));
-      g.add(mesh(G.cone, M.leaf2, 0.42 * s, 0.8 * s, 0.42 * s, x, h + 1.4 * s, zz));
-    } else if (kind < 0.75) { // round tree
-      const s = rand(0.8, 1.2);
-      g.add(mesh(G.cyl, M.trunk, 0.08 * s, 0.7 * s, 0.08 * s, x, h + 0.35 * s, zz));
-      const top = mesh(G.ico0, M.leaf2, 0.55 * s, 0.5 * s, 0.55 * s, x, h + 0.95 * s, zz);
-      top.rotation.y = rand(0, 3);
-      g.add(top);
-    } else if (kind < 0.9) { // bush with flowers
-      const s = rand(0.5, 0.8);
-      g.add(mesh(G.ico0, M.leaf, 0.5 * s, 0.35 * s, 0.5 * s, x, h + 0.15, zz));
-      g.add(mesh(G.ico0, M.flower, 0.08, 0.08, 0.08, x + 0.15, h + 0.35, zz - 0.1, false));
-    } else { // boulder
-      const s = rand(0.35, 0.6);
-      const b = mesh(G.dodec, M.rock, s, s * 0.8, s, x, h + s * 0.3, zz);
-      b.rotation.set(rand(0, 3), rand(0, 3), 0);
-      g.add(b);
-    }
-  }
+/* ---------------- World ---------------- */
+let anchors = [], pads = [], flies = [], thorns = [];
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+let genX = 0, lastAnchorY = 12;
+
+function vineTo(x, yBottom, z = 0) {
+  const len = CANOPY_Y + 1 - yBottom;
+  const v = mesh(G.vine, M.vine, 1, len, 1, x, CANOPY_Y + 1, z, false);
+  v.rotation.z = rand(-0.03, 0.03);
+  return v;
 }
 
-function makePad(x, r, opts = {}) {
-  const group = new THREE.Group();
-  const pad = { x, r, s: 1, sink: 0, phase: rand(0, 6), group, isLog: !!opts.log, half: 0, gem: null, lotus: !!opts.lotus, material: null };
-  if (pad.isLog) {
-    const len = opts.len;
-    pad.half = len / 2;
-    pad.material = M.log.clone();
-    const logMesh = mesh(G.log, pad.material, len, 1, 1, 0, 0.14, 0);
-    group.add(logMesh);
-    group.add(mesh(G.logEnd, M.logEnd, 1, 1, 1, len / 2, 0.14, 0, false), mesh(G.logEnd, M.logEnd, 1, 1, 1, -len / 2, 0.14, 0, false));
-    pad.baseColor = new THREE.Color(0x9b6a3c);
-  } else {
-    pad.baseColor = new THREE.Color(opts.lotus ? 0x8be07a : 0x4fbf4a).offsetHSL(rand(-0.02, 0.03), 0, rand(-0.05, 0.05));
-    pad.material = mat(pad.baseColor);
-    const leaf = mesh(G.pad, pad.material, r, 1, r, 0, 0, 0, false);
-    leaf.rotation.y = rand(0, Math.PI * 2);
-    group.add(leaf);
-    if (opts.lotus) {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const petal = mesh(G.cone, M.lotus, 0.09, 0.25, 0.09, Math.cos(a) * 0.09, 0.16, Math.sin(a) * 0.09, false);
-        petal.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
-        group.add(petal);
-      }
-      group.add(mesh(G.ico0, M.flowerC, 0.06, 0.05, 0.06, 0, 0.16, 0, false));
-    } else if (Math.random() < 0.25) {
-      const a = rand(0, Math.PI * 2);
-      group.add(mesh(G.ico0, M.flower, 0.09, 0.07, 0.09, Math.cos(a) * r * 0.6, 0.09, Math.sin(a) * r * 0.6, false));
-    }
+function addAnchor(x, y) {
+  const g = new THREE.Group();
+  g.position.set(x, y, 0);
+  g.add(mesh(G.ico0, M.bulb, 0.42, 0.42, 0.42, 0, 0, 0));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const p = mesh(G.cone, M.bulbPetal, 0.18, 0.5, 0.18, Math.cos(a) * 0.3, 0.2, Math.sin(a) * 0.3, false);
+    p.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+    g.add(p);
   }
-  if (opts.gem) {
-    pad.gem = mesh(G.octa, M.gem, 0.15, 0.24, 0.15, 0, 0.65, 0);
-    group.add(pad.gem);
-  }
-  return pad;
+  const v = vineTo(x, y + 0.3);
+  worldGroup.add(g, v);
+  anchors.push({ x, y, g, v, phase: rand(0, 6) });
 }
 
-function makeRow(i) {
-  const z = -i * ROW_GAP;
-  const row = { i, z, pads: [], speed: 0, group: new THREE.Group() };
-  scene.add(row.group);
-  addDecor(row, -1);
-  addDecor(row, 1);
+function addPad(x) {
+  const r = rand(1.2, 1.5);
+  const g = new THREE.Group();
+  g.position.set(x, 0.12, 0);
+  const leaf = mesh(G.pad, M.pad, r, 1, r, 0, 0, 0);
+  leaf.rotation.y = rand(0, 6);
+  g.add(leaf);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const p = mesh(G.cone, M.padFlower, 0.13, 0.35, 0.13, Math.cos(a) * 0.14, 0.22, Math.sin(a) * 0.14, false);
+    p.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
+    g.add(p);
+  }
+  worldGroup.add(g);
+  pads.push({ x, r, g, used: false, squish: 0, sink: 0 });
+}
 
-  if (i === 0) {
-    row.pads.push(makePad(0, 1.15));
-  } else {
-    const t = Math.min(1, i / 170);
-    const isLog = i > 5 && Math.random() < 0.12;
-    let n;
-    if (isLog) n = 2;
-    else if (i < 10) n = 3;
-    else n = Math.random() < lerp(0.75, 0.3, t) ? 3 : 2;
+function addFly(x, y, golden) {
+  const g = new THREE.Group();
+  g.position.set(x, y, 0);
+  g.add(mesh(golden ? G.octa : G.ico0, golden ? M.gold : M.fly, golden ? 0.3 : 0.2, golden ? 0.22 : 0.2, golden ? 0.22 : 0.2, 0, 0, 0, false));
+  const w1 = mesh(G.box, M.wing, 0.05, 0.35, 0.2, -0.05, 0.2, 0.12, false);
+  const w2 = mesh(G.box, M.wing, 0.05, 0.35, 0.2, -0.05, 0.2, -0.12, false);
+  g.add(w1, w2);
+  worldGroup.add(g);
+  flies.push({ x, y, g, w1, w2, golden, phase: rand(0, 6), taken: false });
+}
 
-    // Rows always alternate direction, so the pads weave past each other.
-    const dir = -lastDir;
-    lastDir = dir;
-    const spacing = (2 * WRAP) / n;
-    let base = lerp(0.7, 2.35, t) * rand(0.8, 1.2) * (isLog ? 0.85 : 1);
-    if (i < 4) base = Math.min(base, 0.8);
-    // Fairness: the next landing chance must come well before the current pad sinks.
-    if (i > 1) {
-      const minRel = spacing / (0.6 * sinkTimeAt(i - 1));
-      base = Math.max(base, minRel - Math.abs(lastSpeed));
-    }
-    row.speed = dir * base;
-    lastSpeed = base;
+function addThorn(x, y) {
+  const g = new THREE.Group();
+  g.position.set(x, y, 0);
+  g.add(mesh(G.dodec, M.thorn, 0.65, 0.65, 0.65, 0, 0, 0));
+  const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
+  for (const [dx, dy, dz] of dirs) {
+    const s = mesh(G.cone, M.spike, 0.12, 0.45, 0.12, dx * 0.7, dy * 0.7, dz * 0.7, false);
+    s.lookAt(dx * 2, dy * 2, dz * 2);
+    s.rotateX(Math.PI / 2);
+    g.add(s);
+  }
+  const v = vineTo(x, y + 0.6);
+  worldGroup.add(g, v);
+  thorns.push({ x, y, g, v, phase: rand(0, 6), baseY: y });
+}
 
-    const off = rand(0, spacing);
-    for (let k = 0; k < n; k++) {
-      const x = -WRAP + off + k * spacing + rand(-0.12, 0.12) * spacing;
-      if (isLog) {
-        row.pads.push(makePad(x, 0.5, { log: true, len: rand(1.8, 2.6), gem: Math.random() < 0.15 }));
-      } else {
-        const r = lerp(0.95, 0.62, t) * rand(0.92, 1.1);
-        const lotus = i > 8 && Math.random() < 0.05;
-        row.pads.push(makePad(x, lotus ? r * 1.05 : r, { lotus, gem: !lotus && Math.random() < 0.16 }));
+function genUntil(limit) {
+  while (genX < limit) {
+    const t = clamp(genX / 1600, 0, 1);
+    const gap = genX === 0 ? 4 : rand(lerp(4.5, 6.2, t), lerp(6.5, 9.5, t));
+    const nx = genX + gap;
+    const ny = genX === 0 ? 11 : clamp(lastAnchorY + rand(-3, 3), lerp(10.5, 9.5, t), 17);
+    addAnchor(nx, ny);
+    if (genX > 0) {
+      if (Math.random() < lerp(0.4, 0.1, t)) addPad(genX + gap * rand(0.35, 0.75));
+      if (Math.random() < 0.6) addFly(genX + gap * rand(0.3, 0.7), rand(5, 15), Math.random() < 0.05);
+      if (genX > 70 && Math.random() < lerp(0.15, 0.45, t)) {
+        const low = Math.random() < 0.65;
+        addThorn(genX + gap * rand(0.4, 0.6), low ? rand(2.5, 6.5) : rand(Math.min(ny, lastAnchorY) - 1.5, 17.5));
       }
     }
+    genX = nx;
+    lastAnchorY = ny;
   }
-  for (const p of row.pads) {
-    p.group.position.set(p.x, 0.08, z);
-    row.group.add(p.group);
-  }
-  rows.set(i, row);
-  highestRow = Math.max(highestRow, i);
-  return row;
 }
 
-function disposeRow(row) {
-  scene.remove(row.group);
-  for (const p of row.pads) if (p.material) p.material.dispose();
-  rows.delete(row.i);
+function pruneBehind(x) {
+  const keep = (arr, extra) => arr.filter((o) => {
+    if (o.x > x) return true;
+    worldGroup.remove(o.g); if (o.v) worldGroup.remove(o.v); if (extra) extra(o);
+    return false;
+  });
+  anchors = keep(anchors); pads = keep(pads); flies = keep(flies); thorns = keep(thorns);
 }
 
 function clearWorld() {
-  for (const row of [...rows.values()]) disposeRow(row);
-  highestRow = -1;
+  for (const o of [...anchors, ...pads, ...flies, ...thorns]) { worldGroup.remove(o.g); if (o.v) worldGroup.remove(o.v); }
+  anchors = []; pads = []; flies = []; thorns = [];
+  genX = 0; lastAnchorY = 12;
 }
+
+/* Scenery chunks (pure decoration, streamed with the camera) */
+const CHUNK = 6;
+const chunks = new Map();
+function makeChunk(ci) {
+  const g = new THREE.Group();
+  const x0 = ci * CHUNK;
+  // canopy ceiling
+  for (let k = 0; k < 3; k++) {
+    const s = rand(2.2, 3.8);
+    const c = mesh(G.ico0, Math.random() < 0.5 ? M.leaf : M.leaf2, s * 1.2, s * 0.8, s, x0 + rand(0, CHUNK), CANOPY_Y + rand(0.5, 2.5), rand(-10, 1.5), false);
+    c.rotation.set(rand(0, 3), rand(0, 3), 0);
+    g.add(c);
+  }
+  // big background trunks
+  if (Math.random() < 0.55) {
+    const r = rand(0.7, 1.5), z = rand(-7, -22), x = x0 + rand(0, CHUNK);
+    g.add(mesh(G.cyl6, M.trunk, r, 26, r, x, 11, z, false));
+    g.add(mesh(G.cone, M.trunk, r * 2.2, 1.5, r * 2.2, x, 0.5, z, false)); // roots
+  }
+  // background hanging vines
+  for (let k = 0; k < 2; k++) {
+    if (Math.random() < 0.6) g.add(vineTo(x0 + rand(0, CHUNK), rand(7, 17), rand(-3, -9)));
+  }
+  // mossy rocks & stumps out in the water
+  if (Math.random() < 0.45) {
+    const s = rand(0.6, 1.4);
+    const r = mesh(G.dodec, M.rock, s * 1.3, s, s, x0 + rand(0, CHUNK), 0, rand(-3, -10), false);
+    r.rotation.set(rand(0, 3), rand(0, 3), 0);
+    g.add(r, mesh(G.ico0, M.leaf2, s * 0.9, s * 0.35, s * 0.8, r.position.x, s * 0.75, r.position.z, false));
+  }
+  // decorative lily pads (dark, far back so they never read as bounce pads)
+  if (Math.random() < 0.5) {
+    const dp = mesh(G.pad, M.leaf, rand(0.6, 1), 1, rand(0.6, 1), x0 + rand(0, CHUNK), 0.1, rand(-4, -12), false);
+    dp.rotation.y = rand(0, 6);
+    g.add(dp);
+  }
+  // foreground reeds
+  if (Math.random() < 0.7) {
+    const bx = x0 + rand(0, CHUNK), bz = rand(2.5, 5);
+    for (let k = 0; k < 4; k++) {
+      const reed = mesh(G.cone, M.reed, 0.08, rand(1.4, 2.6), 0.08, bx + rand(-0.4, 0.4), 0.8, bz + rand(-0.3, 0.3), false);
+      reed.rotation.z = rand(-0.25, 0.25);
+      g.add(reed);
+    }
+  }
+  scene.add(g);
+  chunks.set(ci, g);
+}
+function updateChunks(cx) {
+  const a = Math.floor((cx - 40) / CHUNK), b = Math.floor((cx + 50) / CHUNK);
+  for (let i = a; i <= b; i++) if (!chunks.has(i)) makeChunk(i);
+  for (const [i, g] of chunks) if (i < a - 1 || i > b + 1) { scene.remove(g); chunks.delete(i); }
+}
+
+/* Best-distance flag */
+const bestFlag = new THREE.Group();
+bestFlag.add(mesh(G.cyl, M.pole, 0.07, 4, 0.07, 0, 2, 0), mesh(G.flag, M.flag, 1, 1, 1, 0.05, 4, 0, false));
+scene.add(bestFlag);
 
 /* ---------------- Particles ---------------- */
 const PM = {
   splash: new THREE.MeshBasicMaterial({ color: 0xe8fbff }),
-  water: new THREE.MeshBasicMaterial({ color: 0x7fd6ea }),
-  gem: new THREE.MeshBasicMaterial({ color: 0x9ff3ff }),
-  gold: new THREE.MeshBasicMaterial({ color: 0xffe066 }),
+  water: new THREE.MeshBasicMaterial({ color: 0x7fd6c0 }),
+  gem: new THREE.MeshBasicMaterial({ color: 0xfff27a }),
+  gold: new THREE.MeshBasicMaterial({ color: 0xffd34d }),
   leaf: new THREE.MeshBasicMaterial({ color: 0x7ed957 }),
   pink: new THREE.MeshBasicMaterial({ color: 0xffa6c9 }),
+  red: new THREE.MeshBasicMaterial({ color: 0xc23a3a }),
 };
 const particles = [];
-for (let i = 0; i < 90; i++) {
+for (let i = 0; i < 110; i++) {
   const m = new THREE.Mesh(G.tetra, PM.splash);
   m.visible = false;
   scene.add(m);
   particles.push({ m, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.1, spin: 0 });
 }
 let pIdx = 0;
-function burst(x, y, z, count, material, speed = 3, size = 0.1, up = 4) {
+function burst(x, y, z, count, material, speed = 3, size = 0.12, up = 4) {
   for (let i = 0; i < count; i++) {
     const p = particles[pIdx = (pIdx + 1) % particles.length];
     p.m.material = material;
     p.m.position.set(x, y, z);
     const a = rand(0, Math.PI * 2), s = rand(0.3, 1) * speed;
-    p.vx = Math.cos(a) * s; p.vz = Math.sin(a) * s; p.vy = rand(0.5, 1) * up;
-    p.life = p.max = rand(0.45, 0.85);
+    p.vx = Math.cos(a) * s; p.vz = Math.sin(a) * s * 0.6; p.vy = rand(0.3, 1) * up;
+    p.life = p.max = rand(0.45, 0.9);
     p.size = size * rand(0.7, 1.3);
     p.spin = rand(-10, 10);
     p.m.visible = true;
   }
 }
-const ripples = [];
-for (let i = 0; i < 6; i++) {
-  const m = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
-  m.visible = false;
-  scene.add(m);
-  ripples.push({ m, t: 1 });
-}
-let rIdx = 0;
-function ripple(x, z, size = 1) {
-  const r = ripples[rIdx = (rIdx + 1) % ripples.length];
-  r.t = 0; r.size = size;
-  r.m.position.set(x, 0.12, z);
-  r.m.visible = true;
+function trailPuff(x, y) {
+  const p = particles[pIdx = (pIdx + 1) % particles.length];
+  p.m.material = PM.splash;
+  p.m.position.set(x + rand(-0.2, 0.2), y + rand(-0.2, 0.2), rand(-0.2, 0.2));
+  p.vx = rand(-0.5, 0.5); p.vy = rand(0, 0.8); p.vz = 0;
+  p.life = p.max = 0.35; p.size = 0.09; p.spin = 5; p.m.visible = true;
+  p.noGrav = true;
 }
 function updateParticles(dt) {
   for (const p of particles) {
     if (p.life <= 0) continue;
     p.life -= dt;
-    if (p.life <= 0) { p.m.visible = false; continue; }
-    p.vy -= 14 * dt;
+    if (p.life <= 0) { p.m.visible = false; p.noGrav = false; continue; }
+    if (!p.noGrav) p.vy -= 14 * dt;
     p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
     p.m.rotation.x += p.spin * dt; p.m.rotation.y += p.spin * dt;
     p.m.scale.setScalar(p.size * (p.life / p.max));
   }
-  for (const r of ripples) {
-    if (r.t >= 1) { r.m.visible = false; continue; }
-    r.t += dt * 1.6;
-    const s = r.size * (0.4 + r.t * 1.4);
-    r.m.scale.set(s, 1, s);
-    r.m.material.opacity = (1 - r.t) * 0.55;
-  }
 }
 
-/* Fireflies (night only) */
-const fireflies = [];
-const ffMat = new THREE.MeshBasicMaterial({ color: 0xfff49a, transparent: true, opacity: 0 });
-for (let i = 0; i < 26; i++) {
-  const m = new THREE.Mesh(G.octa, ffMat);
-  m.scale.setScalar(0.05);
+/* Ambient fireflies */
+const ambient = [];
+const ambMat = new THREE.MeshBasicMaterial({ color: 0xfff49a, transparent: true, opacity: 0.5 });
+for (let i = 0; i < 30; i++) {
+  const m = new THREE.Mesh(G.octa, ambMat);
+  m.scale.setScalar(0.07);
   scene.add(m);
-  fireflies.push({ m, side: Math.random() < 0.5 ? -1 : 1, ox: rand(0, 3), oz: rand(-24, 6), ph: rand(0, 6) });
+  ambient.push({ m, ox: rand(-20, 30), oy: rand(1, 18), oz: rand(-8, 3), ph: rand(0, 6) });
 }
 
-/* ---------------- Audio (synthesized, no assets) ---------------- */
+/* ---------------- Audio (synthesized) ---------------- */
 let actx = null, master = null, noiseBuf = null;
 function unlockAudio() {
   if (!actx) {
@@ -484,58 +491,72 @@ function noise(dur, vol, from = 1800, to = 300) {
 }
 const PENTA = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760];
 const sfx = {
-  hop: () => tone(rand(360, 400), 0.12, 'triangle', 0.13, 760),
-  land: () => { tone(170, 0.1, 'sine', 0.28, 80); noise(0.08, 0.06, 2500, 900); },
+  thwip: () => { tone(1100, 0.09, 'triangle', 0.12, 380); noise(0.06, 0.05, 4000, 1500); },
+  miss: () => tone(500, 0.12, 'triangle', 0.08, 200),
+  whoosh: () => noise(0.25, 0.12, 600, 2400),
   perfect: (c) => { const n = PENTA[Math.min(c - 1, PENTA.length - 1)]; tone(n, 0.2, 'triangle', 0.17); tone(n * 1.5, 0.22, 'sine', 0.07, 0, 0.05); },
-  gem: () => { tone(1320, 0.09, 'square', 0.05); tone(1980, 0.14, 'square', 0.05, 0, 0.07); },
-  splash: () => { noise(0.55, 0.4, 2200, 200); tone(300, 0.35, 'sine', 0.12, 90); },
+  gulp: () => { tone(320, 0.07, 'sine', 0.2, 160); tone(1400, 0.08, 'square', 0.04, 0, 0.05); },
+  golden: () => [784, 988, 1175, 1568].forEach((n, k) => tone(n, 0.18, 'sine', 0.12, 0, k * 0.05)),
+  boing: () => tone(180, 0.3, 'sine', 0.25, 620),
+  splash: () => { noise(0.6, 0.4, 2200, 200); tone(300, 0.35, 'sine', 0.12, 90); },
+  ouch: () => { tone(200, 0.25, 'sawtooth', 0.12, 70); noise(0.2, 0.2, 900, 200); },
   click: () => tone(620, 0.05, 'square', 0.04),
   buy: () => [523, 659, 784, 1047].forEach((n, k) => tone(n, 0.16, 'triangle', 0.13, 0, k * 0.07)),
   deny: () => tone(180, 0.18, 'sawtooth', 0.06, 120),
-  lotus: () => [784, 988, 1175, 1568].forEach((n, k) => tone(n, 0.18, 'sine', 0.12, 0, k * 0.05)),
-  warn: () => tone(880, 0.05, 'square', 0.03),
+  best: () => [659, 784, 1047, 1319].forEach((n, k) => tone(n, 0.2, 'triangle', 0.12, 0, k * 0.08)),
 };
 const buzz = (ms) => { if (!save.muted && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* unsupported */ } };
 
 /* ---------------- Game state ---------------- */
 let state = 'menu'; // menu | play | dying | over
 const frog = {
-  row: 0, x: 0, z: 0, y: 0, pad: null, offset: 0,
-  hopping: false, hopT: 0, queued: false,
-  squash: 0, squashV: 0, deadT: 0, deathType: '',
+  x: 0, y: 0.25, vx: 0, vy: 0,
+  anchor: null, rope: 0, lastAnchor: null, lastReleaseT: -1,
+  airT: 0, onGround: true, dip: false,
+  squash: 0, squashV: 0, deadT: 0, deathType: '', tongueT: 0,
 };
-let score = 0, combo = 0, runGems = 0, revived = false, shake = 0, time = 0, lastPhaseIdx = 0, warnT = 0, hopsThisRun = 0;
-let camZ = 0, camX = 0;
+let holding = false;
+let score = 0, bonus = 0, combo = 0, runGems = 0, revived = false, shake = 0, time = 0, lastPhaseIdx = 0, passedBest = false;
+let camX = 0, camY = 9;
+let startPad = null;
 
 function resetRun() {
   clearWorld();
-  lastDir = 1; lastSpeed = 0;
-  for (let i = 0; i <= ROWS_AHEAD; i++) makeRow(i);
-  const r0 = rows.get(0);
-  Object.assign(frog, { row: 0, x: 0, z: r0.z, y: 0, pad: r0.pads[0], offset: 0, hopping: false, hopT: 0, queued: false, squash: 0, squashV: 0, deadT: 0 });
+  genUntil(80);
+  // start on a stump-pad at x=0
+  addPad(0);
+  startPad = pads[pads.length - 1];
+  startPad.used = true;
+  Object.assign(frog, {
+    x: 0, y: 0.3, vx: 0, vy: 0, anchor: null, rope: 0, lastAnchor: null, lastReleaseT: -1,
+    airT: 0, onGround: true, dip: false, squash: 0, squashV: 0, deadT: 0, tongueT: 0, maxX: 0,
+  });
   frogRoot.visible = true;
   frogRoot.rotation.set(0, 0, 0);
-  score = 0; combo = 0; runGems = 0; revived = false; lastPhaseIdx = 0; hopsThisRun = 0;
-  camZ = frog.z; camX = 0;
+  score = 0; bonus = 0; combo = 0; runGems = 0; revived = false; lastPhaseIdx = 0; passedBest = false;
+  camX = 0.6; camY = 3.5;
+  bestFlag.visible = save.bestDist > 0;
+  bestFlag.position.set(save.bestDist / METRES_PER_UNIT, 0, -0.6);
   updateHud(true);
 }
 
 /* ---------------- HUD ---------------- */
 const elScore = $('score'), elCombo = $('combo'), elGems = $('gemCount');
-function updateHud(silent) {
-  elScore.textContent = score;
-  if (!silent) { elScore.classList.remove('bump'); void elScore.offsetWidth; elScore.classList.add('bump'); }
+let shownScore = -1;
+function updateHud(force) {
+  if (score !== shownScore || force) { elScore.textContent = score; shownScore = score; }
   elGems.textContent = save.gems;
-  if (combo >= 2) { elCombo.textContent = `PERFECT x${combo}`; elCombo.classList.add('show'); } else elCombo.classList.remove('show');
+  if (combo >= 2) { elCombo.textContent = `FLING COMBO x${combo}`; elCombo.classList.add('show'); } else elCombo.classList.remove('show');
 }
+const bumpScore = () => { elScore.classList.remove('bump'); void elScore.offsetWidth; elScore.classList.add('bump'); };
 const tmpV = new THREE.Vector3();
-function popText(text, cls = '', yOff = 1.4) {
-  tmpV.set(frog.x, frog.y + yOff, frog.z).project(camera);
+function popText(text, cls = '', yOff = 2.2) {
+  tmpV.set(frog.x, frog.y + yOff, 0).project(camera);
   const el = document.createElement('div');
   el.className = 'pop ' + cls;
   el.textContent = text;
-  el.style.left = ((tmpV.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-  el.style.top = ((-tmpV.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+  el.style.left = clamp((tmpV.x * 0.5 + 0.5) * window.innerWidth, 80, window.innerWidth - 80) + 'px';
+  el.style.top = clamp((-tmpV.y * 0.5 + 0.5) * window.innerHeight, 120, window.innerHeight - 80) + 'px';
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 950);
 }
@@ -545,7 +566,158 @@ function banner(html) {
   b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
 }
 
-/* ---------------- Actions ---------------- */
+/* ---------------- Core mechanics ---------------- */
+function findTarget() {
+  let best = null, bestD = Infinity;
+  for (const a of anchors) {
+    if (a === frog.lastAnchor && time - frog.lastReleaseT < 0.35) continue;
+    if (a.x < frog.x + 0.3 || a.y < frog.y + 1) continue;
+    const d = Math.hypot(a.x - frog.x, a.y - frog.y);
+    if (d < TONGUE_RANGE && d < bestD) { best = a; bestD = d; }
+  }
+  return best;
+}
+
+function attach(a) {
+  frog.anchor = a;
+  frog.rope = Math.max(MIN_ROPE, Math.hypot(a.x - frog.x, a.y - frog.y));
+  frog.tongueT = 0;
+  frog.onGround = false;
+  sfx.thwip();
+  if (frog.airT > 1.3 && state === 'play') {
+    const b = 5;
+    bonus += b;
+    popText(`BIG AIR +${b}`, 'perfect');
+  }
+  frog.airT = 0;
+  $('hint').classList.remove('show');
+}
+
+function release() {
+  const a = frog.anchor;
+  if (!a) return;
+  frog.anchor = null;
+  frog.lastAnchor = a;
+  frog.lastReleaseT = time;
+  frog.airT = 0;
+  const speed = Math.hypot(frog.vx, frog.vy);
+  const ang = Math.atan2(frog.vy, frog.vx) * 180 / Math.PI;
+  if (frog.vx > 0 && ang > 22 && ang < 68 && speed > 9) {
+    combo++;
+    const k = Math.min(1.14, MAX_SPEED / speed);
+    frog.vx *= k; frog.vy *= k;
+    const b = Math.min(combo, 6) * 2;
+    bonus += b;
+    sfx.perfect(combo);
+    popText(combo > 1 ? `PERFECT FLING +${b}` : `PERFECT FLING +${b}`, 'perfect');
+    burst(frog.x, frog.y, 0, 12, PM.gold, 3, 0.12, 3);
+    buzz(12);
+    frog.squashV = 8;
+  } else {
+    if (combo > 0 && (frog.vx <= 0 || ang < 0)) combo = 0;
+    sfx.whoosh();
+  }
+  updateHud();
+}
+
+function die(type) {
+  if (state !== 'play') return;
+  state = 'dying';
+  frog.deathType = type;
+  frog.deadT = 0;
+  frog.anchor = null;
+  combo = 0;
+  shake = 0.5;
+  holding = false;
+  buzz([40, 30, 60]);
+  if (type === 'thorn') {
+    sfx.ouch();
+    burst(frog.x, frog.y, 0, 20, PM.red, 4, 0.13, 5);
+    frog.vx = -4; frog.vy = 8;
+  } else {
+    sfx.splash();
+    burst(frog.x, 0.2, 0, 28, PM.splash, 3.5, 0.14, 7);
+    burst(frog.x, 0.2, 0, 14, PM.water, 2.5, 0.12, 5);
+  }
+  $('hint').classList.remove('show');
+}
+
+function physicsStep(dt) {
+  if (frog.onGround) return;
+  // gravity
+  frog.vy -= GRAV * dt;
+  const a = frog.anchor;
+  if (a) {
+    // swing assist: push along the current swing direction when below the anchor
+    const dx = frog.x - a.x, dy = frog.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const tx = -dy / len, ty = dx / len; // tangent
+    const vt = frog.vx * tx + frog.vy * ty;
+    if (dy < 0) { const s = Math.sign(vt) || 1; frog.vx += tx * s * PUMP * dt; frog.vy += ty * s * PUMP * dt; }
+    frog.rope = Math.max(MIN_ROPE, frog.rope - REEL * dt);
+  } else {
+    frog.vx *= 1 - 0.05 * dt;
+  }
+  const sp = Math.hypot(frog.vx, frog.vy);
+  if (sp > MAX_SPEED) { frog.vx *= MAX_SPEED / sp; frog.vy *= MAX_SPEED / sp; }
+  frog.x += frog.vx * dt;
+  frog.y += frog.vy * dt;
+  if (a) {
+    // rope constraint (a rope, not a rod: it only pulls)
+    const dx = frog.x - a.x, dy = frog.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len > frog.rope) {
+      const nx = dx / len, ny = dy / len;
+      frog.x = a.x + nx * frog.rope;
+      frog.y = a.y + ny * frog.rope;
+      const vr = frog.vx * nx + frog.vy * ny;
+      if (vr > 0) { frog.vx -= vr * nx; frog.vy -= vr * ny; }
+    }
+  }
+  if (frog.y > CEIL_Y) { frog.y = CEIL_Y; if (frog.vy > 0) frog.vy = -frog.vy * 0.2; }
+
+  // bounce pads
+  if (frog.vy < 0 && frog.y < 0.55) {
+    for (const p of pads) {
+      if (p.used || Math.abs(frog.x - p.x) > p.r + 0.45) continue;
+      p.used = true; p.squish = 1;
+      frog.y = 0.55;
+      frog.vy = clamp(Math.abs(frog.vy) * 0.8, 13, 17);
+      frog.vx = Math.max(frog.vx, 6);
+      frog.squashV = -9;
+      sfx.boing();
+      buzz(15);
+      burst(p.x, 0.3, 0, 12, PM.pink, 3, 0.12, 4);
+      popText('BOING!', '', 1.6);
+      break;
+    }
+  }
+  if (frog.y < 0.05) { frog.y = 0.05; die('splash'); return; }
+
+  // close calls
+  if (frog.y < 1.6) frog.dip = true;
+  else if (frog.dip && frog.y > 4) { frog.dip = false; popText('Close call!', 'close'); bonus += 2; }
+
+  // flies
+  for (const f of flies) {
+    if (f.taken) continue;
+    if (Math.hypot(f.g.position.x - frog.x, f.g.position.y - frog.y) < 1.15) {
+      f.taken = true;
+      f.g.visible = false;
+      const n = f.golden ? 5 : 1;
+      save.gems += n; runGems += n;
+      if (f.golden) { sfx.golden(); popText('GOLDEN FLY +5 💎', 'gem'); bonus += 10; } else { sfx.gulp(); popText('+1 💎', 'gem', 1.8); }
+      burst(f.g.position.x, f.g.position.y, 0, f.golden ? 18 : 8, f.golden ? PM.gold : PM.gem, 2.5, 0.1, 3);
+      updateHud();
+    }
+  }
+  // thorns
+  for (const t of thorns) {
+    if (Math.hypot(t.g.position.x - frog.x, t.g.position.y - frog.y) < 1.25) { die('thorn'); return; }
+  }
+}
+
+/* ---------------- Flow ---------------- */
 function startGame() {
   if (state !== 'menu') return;
   state = 'play';
@@ -554,129 +726,26 @@ function startGame() {
   $('menu').classList.add('hide');
   $('hud').classList.add('show');
   if (save.plays <= 3) $('hint').classList.add('show');
-  requestHop();
-}
-
-function requestHop() {
-  if (state !== 'play') return;
-  if (frog.hopping) { if (frog.hopT > 0.35) frog.queued = true; return; }
-  frog.hopping = true;
-  frog.hopT = 0;
-  frog.pad = null;
-  frog.fromZ = frog.z;
-  frog.toZ = -(frog.row + 1) * ROW_GAP;
-  frog.squashV = 6; // stretch on takeoff
-  sfx.hop();
-  $('hint').classList.remove('show');
-}
-
-function land() {
-  frog.hopping = false;
-  frog.z = frog.toZ;
-  frog.y = 0;
-  const target = rows.get(frog.row + 1);
-  let best = null, bestD = Infinity;
-  for (const p of target.pads) {
-    const d = Math.abs(frog.x - p.x);
-    const reach = p.isLog ? p.half + 0.1 : p.r * p.s + 0.12;
-    if (d < reach && d < bestD) { best = p; bestD = d; }
-  }
-  if (!best) { die('splash'); return; }
-
-  frog.row++;
-  hopsThisRun++;
-  frog.pad = best;
-  frog.offset = frog.x - best.x;
-  frog.squash = 0; frog.squashV = -7; // squash on landing
-  best.bounce = 1;
-
-  const reach = best.isLog ? best.half : best.r * best.s;
-  const perfect = best.isLog ? bestD < 0.25 : bestD < Math.max(0.17, reach * 0.3);
-  let gained = 1;
-  if (perfect) {
-    combo++;
-    gained += Math.min(combo, 5);
-    sfx.perfect(combo);
-    popText(combo > 1 ? `PERFECT +${gained}` : 'PERFECT!', 'perfect');
-    burst(frog.x, 0.3, frog.z, 10, PM.gold, 2.2, 0.08, 3);
-    buzz(12);
-  } else {
-    combo = 0;
-    if (bestD > reach - 0.05) { popText('Close!', 'close', 1.1); }
-  }
-  sfx.land();
-  ripple(best.x, frog.z, best.isLog ? 1.4 : best.r * 1.3);
-  burst(frog.x, 0.15, frog.z, 5, PM.water, 1.6, 0.07, 2);
-
-  if (best.gem) {
-    best.group.remove(best.gem); best.gem = null;
-    save.gems++; runGems++;
-    sfx.gem();
-    popText('+1 💎', 'gem', 2.0);
-    burst(frog.x, 0.8, frog.z, 10, PM.gem, 2.5, 0.09, 3);
-  }
-  if (best.lotus && !best.used) {
-    best.used = true;
-    save.gems += 3; runGems += 3; gained += 3;
-    sfx.lotus();
-    popText('LOTUS +3 💎', 'gem', 2.2);
-    burst(frog.x, 0.4, frog.z, 18, PM.pink, 3, 0.1, 4);
-  }
-
-  score += gained;
-  updateHud();
-
-  // phase change banner
-  const phaseIdx = Math.floor(frog.row / ROWS_PER_PHASE) % PHASES.length;
-  if (phaseIdx !== lastPhaseIdx) {
-    lastPhaseIdx = phaseIdx;
-    const ph = PHASES[phaseIdx];
-    banner(`${ph.icon} ${ph.name}<small>Row ${frog.row} · the river speeds up</small>`);
-  }
-  if (score > save.best && save.best > 0 && !frog.celebrated) {
-    frog.celebrated = true;
-    banner('🏆 New best!<small>keep going</small>');
-  }
-
-  // stream world forward
-  while (highestRow < frog.row + ROWS_AHEAD) makeRow(highestRow + 1);
-  for (const row of [...rows.values()]) if (row.i < frog.row - 6) disposeRow(row);
-
-  if (frog.queued) { frog.queued = false; requestHop(); }
+  // leap off the starting pad
+  frog.onGround = false;
+  frog.vx = 6.5; frog.vy = 12;
+  frog.squashV = 9;
+  sfx.boing();
 }
 
 const REASONS = {
-  splash: ['Splash!', 'You missed the pad'],
-  sink: ['Glub glub…', 'Your pad sank — keep hopping!'],
-  swept: ['Whoosh!', 'The current swept you away'],
+  splash: ['Splash!', 'You fell in the swamp'],
+  thorn: ['Ouch!', 'Thorn balls are prickly'],
 };
-function die(type) {
-  if (state !== 'play') return;
-  state = 'dying';
-  frog.deathType = type;
-  frog.deadT = 0;
-  frog.pad = null;
-  frog.hopping = false;
-  combo = 0;
-  shake = 0.5;
-  sfx.splash();
-  buzz([40, 30, 60]);
-  burst(frog.x, 0.2, frog.z, 26, PM.splash, 3.5, 0.12, 6);
-  burst(frog.x, 0.2, frog.z, 14, PM.water, 2.5, 0.1, 4);
-  ripple(frog.x, frog.z, 1.4);
-  $('hint').classList.remove('show');
-  $('danger').style.opacity = 0;
-}
-
 function showGameOver() {
   state = 'over';
-  // reward: 1 bonus gem per 10 points
-  const bonus = Math.floor(score / 10);
-  save.gems += bonus; runGems += bonus;
+  const bonusGems = Math.floor(score / 25);
+  save.gems += bonusGems; runGems += bonusGems;
+  const metres = Math.floor(frog.maxX * METRES_PER_UNIT);
+  if (metres > save.bestDist) save.bestDist = metres;
   const isBest = score > save.best;
   if (isBest) save.best = score;
   persist();
-  frog.celebrated = false;
   const [title, reason] = REASONS[frog.deathType] || REASONS.splash;
   document.querySelector('#over h2').textContent = title;
   $('reason').textContent = reason;
@@ -686,7 +755,7 @@ function showGameOver() {
   $('overGems').textContent = '+' + runGems;
   $('reviveCost').textContent = REVIVE_COST;
   const rb = $('reviveBtn');
-  rb.style.display = revived || score < 5 ? 'none' : '';
+  rb.style.display = revived || score < 15 ? 'none' : '';
   rb.disabled = save.gems < REVIVE_COST;
   const card = document.querySelector('#over .card');
   card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
@@ -697,23 +766,21 @@ function showGameOver() {
 function revive() {
   if (state !== 'over' || revived || save.gems < REVIVE_COST) { sfx.deny(); return; }
   save.gems -= REVIVE_COST;
-  // the bonus gems were granted assuming the run ended — take them back, they'll be re-granted at the real end
-  const bonus = Math.floor(score / 10);
-  save.gems -= bonus; runGems -= bonus;
+  const bonusGems = Math.floor(score / 25);
+  save.gems -= bonusGems; runGems -= bonusGems;
   revived = true;
   persist();
   sfx.buy();
-  const row = rows.get(frog.row);
-  let best = row.pads[0];
-  for (const p of row.pads) if (Math.abs(p.x) < Math.abs(best.x)) best = p;
-  const shift = -best.x;
-  for (const p of row.pads) { p.x += shift; p.sink = 0; }
-  frog.pad = best; frog.offset = 0; frog.x = best.x; frog.z = row.z; frog.y = 0;
+  // clear nearby thorns and drop the frog onto a fresh bounce pad
+  for (const t of thorns) if (Math.abs(t.x - frog.x) < 10) { worldGroup.remove(t.g); worldGroup.remove(t.v); t.x = -1e9; }
+  thorns = thorns.filter((t) => t.x > -1e8);
+  const px = frog.x + 1;
+  addPad(px);
+  Object.assign(frog, { x: px, y: 7, vx: 3, vy: 0, anchor: null, onGround: false, dip: false, airT: 0 });
   frogRoot.visible = true; frogRoot.rotation.set(0, 0, 0);
-  frog.squashV = 8;
   $('over').classList.add('hide');
   state = 'play';
-  burst(frog.x, 0.5, frog.z, 20, PM.gold, 3, 0.1, 5);
+  burst(frog.x, frog.y, 0, 20, PM.gold, 3, 0.12, 5);
   popText('Saved!', 'perfect');
   updateHud(true);
 }
@@ -733,7 +800,6 @@ function retry() {
   $('menu').classList.add('hide');
   startGame();
 }
-
 function refreshMenu() {
   $('menuBest').textContent = save.best;
   $('menuGems').textContent = save.gems;
@@ -759,11 +825,11 @@ function renderShop() {
   $('shopGems').textContent = save.gems;
   const grid = $('skinGrid');
   grid.innerHTML = '';
+  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
   for (const s of SKINS) {
     const owned = save.owned.includes(s.id);
     const el = document.createElement('button');
     el.className = 'skin' + (save.skin === s.id ? ' equipped' : '') + (owned ? '' : ' locked');
-    const hex = (c) => '#' + c.toString(16).padStart(6, '0');
     el.innerHTML = `<div class="swatch" style="--c:${hex(s.body)};background:radial-gradient(circle at 50% 75%, ${hex(s.belly)} 0 34%, ${hex(s.body)} 36%)"></div>
       <div>${s.name}</div>
       <div class="price">${save.skin === s.id ? 'Equipped' : owned ? 'Owned' : `<span class="gem-ico"></span>${s.cost}`}</div>`;
@@ -780,23 +846,32 @@ function renderShop() {
   }
 }
 
-/* ---------------- Input ---------------- */
-canvas.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
+/* ---------------- Input: hold to grab, release to fling ---------------- */
+function press() {
   unlockAudio();
-  if (state === 'play') requestHop();
-  else if (state === 'menu' && $('shop').classList.contains('hide')) startGame();
-});
+  if (state === 'menu') { if ($('shop').classList.contains('hide')) { startGame(); holding = true; } return; }
+  if (state !== 'play') return;
+  holding = true;
+  if (!frog.anchor && !findTarget()) { sfx.miss(); frog.tongueT = -1; } // flick at nothing
+}
+function unpress() {
+  if (!holding) return;
+  holding = false;
+  if (state === 'play') release();
+}
+canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
+window.addEventListener('pointerup', unpress);
+window.addEventListener('pointercancel', unpress);
+window.addEventListener('blur', unpress);
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (['Space', 'ArrowUp', 'KeyW', 'Enter'].includes(e.code)) {
     e.preventDefault();
-    unlockAudio();
-    if (state === 'play') requestHop();
-    else if (state === 'menu' && $('shop').classList.contains('hide')) startGame();
-    else if (state === 'over' && $('shop').classList.contains('hide')) retry();
+    if (state === 'over' && $('shop').classList.contains('hide')) { retry(); return; }
+    press();
   }
 });
+window.addEventListener('keyup', (e) => { if (['Space', 'ArrowUp', 'KeyW', 'Enter'].includes(e.code)) unpress(); });
 const onBtn = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); unlockAudio(); sfx.click(); fn(); });
 onBtn('retryBtn', retry);
 onBtn('homeBtn', toMenu);
@@ -811,141 +886,166 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && act
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 /* ---------------- Palette blending ---------------- */
-const cA = new THREE.Color(), cB = new THREE.Color();
-function mixHex(a, b, t, out) { return out.copy(cA.set(a)).lerp(cB.set(b), t); }
-const tmpC = new THREE.Color();
-function applyPhase(rowPos) {
-  const f = (rowPos / ROWS_PER_PHASE) % PHASES.length;
+const cA = new THREE.Color(), cB = new THREE.Color(), tmpC = new THREE.Color();
+const mixHex = (a, b, t, out) => out.copy(cA.set(a)).lerp(cB.set(b), t);
+function applyPhase(x) {
+  const f = (Math.max(0, x) / UNITS_PER_PHASE) % PHASES.length;
   const i = Math.floor(f);
-  // hold each phase, blend during the last 30% into the next
-  const t = smooth(0.7, 1, f - i);
+  const t = smooth(0.75, 1, f - i);
   const a = PHASES[i], b = PHASES[(i + 1) % PHASES.length];
   mixHex(a.sky, b.sky, t, scene.background);
   scene.fog.color.copy(scene.background);
   mixHex(a.water, b.water, t, waterMat.color);
-  mixHex(a.bank, b.bank, t, M.bank.color);
-  M.bank2.color.copy(M.bank.color).offsetHSL(0.015, 0, -0.04);
   mixHex(a.leaf, b.leaf, t, M.leaf.color);
-  M.leaf2.color.copy(M.leaf.color).offsetHSL(-0.02, 0.05, 0.05);
+  mixHex(a.leaf2, b.leaf2, t, M.leaf2.color);
+  mixHex(a.trunk, b.trunk, t, M.trunk.color);
   mixHex(a.sun, b.sun, t, sun.color);
   sun.intensity = lerp(a.sunI, b.sunI, t);
   hemi.intensity = lerp(a.hemi, b.hemi, t);
   hemi.color.copy(scene.background).lerp(tmpC.set(0xffffff), 0.5);
-  hemi.groundColor.copy(M.bank.color).multiplyScalar(0.6);
+  hemi.groundColor.copy(M.leaf.color).multiplyScalar(0.6);
   const night = (i === 3 ? 1 - t : 0) + (i === 2 ? t : 0);
-  return night;
+  return { night, idx: i };
 }
 
 /* ---------------- Main loop ---------------- */
-let last = performance.now();
-const danger = $('danger');
+let last = performance.now(), acc = 0;
 
 function update(dt) {
   time += dt;
 
-  // pads drift
-  for (const row of rows.values()) {
-    for (const p of row.pads) {
-      p.x += row.speed * dt;
-      if (p.x > WRAP) p.x -= 2 * WRAP;
-      else if (p.x < -WRAP) p.x += 2 * WRAP;
-      p.s = Math.max(0.001, 1 - smooth(FADE_A, FADE_B, Math.abs(p.x)));
-      p.bounce = Math.max(0, (p.bounce || 0) - dt * 4);
-      const sinkY = p.sink * 0.22;
-      const shakeAmt = p.sink > 0.6 ? (p.sink - 0.6) * 0.12 : 0;
-      p.group.position.set(
-        p.x + Math.sin(time * 50 + p.phase) * shakeAmt,
-        0.08 + Math.sin(time * 2 + p.phase) * 0.03 - sinkY - Math.sin(p.bounce * Math.PI) * 0.07,
-        row.z,
-      );
-      p.group.scale.setScalar(p.s);
-      p.group.rotation.y = Math.sin(time * 0.6 + p.phase) * 0.15;
-      if (p.material && p.sink > 0) p.material.color.copy(p.baseColor).lerp(waterMat.color, p.sink * 0.65);
-      if (p.gem) { p.gem.rotation.y += dt * 2.5; p.gem.position.y = 0.65 + Math.sin(time * 3 + p.phase) * 0.08; }
+  if (state === 'play') {
+    // grabbing: while held, latch onto the best flower in reach
+    if (holding && !frog.anchor) { const tgt = findTarget(); if (tgt) attach(tgt); }
+    acc += dt;
+    while (acc >= STEP && state === 'play') { physicsStep(STEP); acc -= STEP; }
+    if (!frog.anchor && !frog.onGround) frog.airT += dt;
+    frog.maxX = Math.max(frog.maxX || 0, frog.x);
+    const metres = Math.floor(frog.maxX * METRES_PER_UNIT);
+    const newScore = metres + bonus;
+    if (newScore !== score) {
+      if (Math.floor(newScore / 50) > Math.floor(score / 50)) bumpScore();
+      score = newScore;
+      updateHud();
     }
-  }
-
-  // frog
-  if (state === 'play' || state === 'menu') {
-    if (frog.hopping) {
-      frog.hopT += dt / HOP_TIME;
-      const t = Math.min(1, frog.hopT);
-      frog.z = lerp(frog.fromZ, frog.toZ, t);
-      frog.y = Math.sin(t * Math.PI) * HOP_HEIGHT;
-      frogRoot.rotation.x = Math.sin(t * Math.PI * 2) * -0.25;
-      if (frog.hopT >= 1) land();
-    } else if (frog.pad) {
-      const p = frog.pad;
-      frog.x = p.x + frog.offset;
-      frog.y = p.group.position.y - 0.08 + 0.06;
-      frogRoot.rotation.x = 0;
-      if (state === 'play' && frog.row > 0) {
-        // the pad sinks the longer you stand on it
-        const sinkTime = sinkTimeAt(frog.row) * (p.isLog ? 1.25 : 1) * (p.lotus ? 1.6 : 1);
-        p.sink += dt / sinkTime;
-        if (p.sink > 0.6) {
-          warnT -= dt;
-          if (warnT <= 0) { sfx.warn(); warnT = lerp(0.3, 0.08, (p.sink - 0.6) / 0.4); }
-          if (Math.random() < dt * 10) burst(frog.x + rand(-0.3, 0.3), 0.1, frog.z + rand(-0.3, 0.3), 1, PM.splash, 0.3, 0.05, 1.5);
-        }
-        if (p.sink >= 1) die('sink');
-        else if (Math.abs(frog.x) > DEATH_X) die('swept');
-      }
+    if (!passedBest && save.bestDist > 10 && metres > save.bestDist) {
+      passedBest = true;
+      sfx.best();
+      banner('🏁 New best distance!<small>keep swinging</small>');
+      burst(frog.x, frog.y, 0, 20, PM.gold, 4, 0.12, 5);
     }
-    // squash & stretch spring
-    frog.squashV += (-frog.squash * 180 - frog.squashV * 12) * dt;
-    frog.squash += frog.squashV * dt;
-    const breathe = !frog.hopping ? Math.sin(time * 4) * 0.025 : 0;
-    const sq = clamp(frog.squash * 0.06 + breathe, -0.35, 0.35);
-    frogSquash.scale.set(1 - sq * 0.6, 1 + sq, 1 - sq * 0.6);
-    // jittery when the pad is about to go under
-    const nerves = frog.pad && frog.pad.sink > 0.6 ? (frog.pad.sink - 0.6) * 0.15 : 0;
-    frogSquash.position.x = Math.sin(time * 60) * nerves;
+    const ph = Math.floor(Math.max(0, frog.x) / UNITS_PER_PHASE) % PHASES.length;
+    if (ph !== lastPhaseIdx) {
+      lastPhaseIdx = ph;
+      banner(`${PHASES[ph].icon} ${PHASES[ph].name}<small>${Math.floor(frog.x * METRES_PER_UNIT)} m · gaps get wider</small>`);
+    }
+    genUntil(frog.x + 60);
+    pruneBehind(frog.x - 40);
+    if (!frog.anchor && Math.hypot(frog.vx, frog.vy) > 16 && Math.random() < dt * 30) trailPuff(frog.x, frog.y);
   } else if (state === 'dying') {
     frog.deadT += dt;
-    frog.y = lerp(frog.y, -1.2, dt * 4);
-    frogRoot.rotation.z += dt * 6;
-    if (frog.deadT > 0.4) frogRoot.visible = false;
-    if (frog.deadT > 0.95) showGameOver();
+    if (frog.deathType === 'thorn') {
+      frog.vy -= GRAV * dt; frog.x += frog.vx * dt; frog.y = Math.max(-1, frog.y + frog.vy * dt);
+      frogRoot.rotation.z += dt * 10;
+    } else {
+      frog.y = lerp(frog.y, -2, dt * 4);
+    }
+    if (frog.deadT > 0.4 && frog.y < 0.2) frogRoot.visible = false;
+    if (frog.deadT > 1.0) showGameOver();
   }
 
-  frogRoot.position.set(frog.x, frog.y, frog.z);
-  blob.visible = frogRoot.visible && state !== 'dying';
-  blob.position.set(frog.x, 0.1, frog.z);
-  blob.scale.setScalar(1 - Math.min(frog.y, 1.2) * 0.4);
+  // frog visuals
+  frogRoot.position.set(frog.x, frog.y + 0.45 * FROG_SCALE, 0);
+  if (state === 'play' || state === 'menu') {
+    let targetRot = 0;
+    if (frog.anchor) targetRot = Math.atan2(frog.anchor.y - frog.y, frog.anchor.x - frog.x) - Math.PI / 2;
+    else if (!frog.onGround) targetRot = clamp(Math.atan2(frog.vy, Math.max(frog.vx, 0.1)) * 0.6, -1, 1);
+    frogRoot.rotation.z = lerp(frogRoot.rotation.z, targetRot, Math.min(1, dt * 12));
+  }
+  frog.squashV += (-frog.squash * 180 - frog.squashV * 12) * dt;
+  frog.squash += frog.squashV * dt;
+  const breathe = frog.onGround ? Math.sin(time * 4) * 0.025 : 0;
+  const sq = clamp(frog.squash * 0.06 + breathe, -0.35, 0.35);
+  frogSquash.scale.set(1 - sq * 0.6, 1 + sq, 1 - sq * 0.6);
 
-  // edge danger vignette
-  if (state === 'play' && frog.pad) danger.style.opacity = smooth(2.2, DEATH_X, Math.abs(frog.x)).toFixed(3);
-  else if (state !== 'dying') danger.style.opacity = 0;
+  // tongue
+  const mouthX = frog.x + Math.cos(frogRoot.rotation.z) * 0.7, mouthY = frog.y + 0.45 * FROG_SCALE + Math.sin(frogRoot.rotation.z) * 0.7 + 0.2;
+  if (frog.anchor && (state === 'play')) {
+    frog.tongueT = Math.min(1, frog.tongueT + dt / 0.07);
+    const dx = frog.anchor.x - mouthX, dy = frog.anchor.y - mouthY;
+    const len = Math.hypot(dx, dy) * frog.tongueT;
+    tongue.visible = true;
+    tongue.position.set(mouthX, mouthY, 0.25);
+    tongue.rotation.z = Math.atan2(dy, dx);
+    tongue.scale.set(len, 1, 1);
+    tongueTip.scale.set(0.18 / Math.max(len, 0.01), 0.18, 0.18);
+    tongueTip.position.set(1, 0, 0);
+  } else if (frog.tongueT < 0 && state === 'play') {
+    // missed flick
+    frog.tongueT = Math.max(-1, frog.tongueT) + dt / 0.18;
+    const len = Math.sin(Math.min(1, frog.tongueT + 1) * Math.PI) * 2.2;
+    tongue.visible = len > 0.05;
+    tongue.position.set(mouthX, mouthY, 0.25);
+    tongue.rotation.z = 0.7;
+    tongue.scale.set(Math.max(len, 0.01), 1, 1);
+    tongueTip.scale.set(0.18 / Math.max(len, 0.01), 0.18, 0.18);
+    if (frog.tongueT >= 0) frog.tongueT = 0;
+  } else tongue.visible = false;
+
+  // target hint ring (only while not swinging)
+  const tgt = state === 'play' && !frog.anchor ? findTarget() : (state === 'menu' ? anchors[0] : null);
+  if (tgt) {
+    targetRing.visible = true;
+    targetRing.position.set(tgt.x, tgt.y, 0.3);
+    const s = 0.85 + Math.sin(time * 8) * 0.1;
+    targetRing.scale.setScalar(s);
+    targetRing.rotation.z = time * 2;
+  } else targetRing.visible = false;
+
+  // world animation
+  for (const a of anchors) {
+    a.g.rotation.y = time * 0.8 + a.phase;
+    const s = 1 + Math.sin(time * 3 + a.phase) * 0.06 + (a === frog.anchor ? 0.15 : 0);
+    a.g.scale.setScalar(s);
+  }
+  for (const p of pads) {
+    p.squish = Math.max(0, p.squish - dt * 3);
+    if (p.used && p !== startPad) p.sink = Math.min(1, p.sink + dt * 0.6);
+    p.g.position.y = 0.12 + Math.sin(time * 2 + p.x) * 0.04 - Math.sin(p.squish * Math.PI) * 0.3 - p.sink * 0.6;
+  }
+  for (const f of flies) {
+    if (f.taken) continue;
+    f.g.position.set(f.x + Math.sin(time * 1.3 + f.phase) * 0.6, f.y + Math.sin(time * 2.1 + f.phase) * 0.4, 0);
+    const flap = Math.sin(time * 40) * 0.6;
+    f.w1.rotation.x = flap; f.w2.rotation.x = -flap;
+  }
+  for (const t of thorns) {
+    t.g.position.y = t.baseY + Math.sin(time * 1.2 + t.phase) * 0.35;
+    t.g.rotation.y += dt;
+  }
 
   // camera
-  camZ = lerp(camZ, frog.z, Math.min(1, dt * 5));
-  camX = lerp(camX, frog.x * 0.25, Math.min(1, dt * 3));
+  const lookAhead = state === 'menu' ? 0.6 : 3 + clamp(frog.vx, 0, 25) * 0.1;
+  camX = lerp(camX, frog.x + lookAhead, Math.min(1, dt * 4));
+  const camYTarget = state === 'menu' ? 3.5 : clamp(frog.y * 0.5 + 5, 8.5, 12);
+  camY = lerp(camY, camYTarget, Math.min(1, dt * 3));
   shake = Math.max(0, shake - dt);
-  const sh = shake * shake * 0.6;
-  camera.position.set(camX + rand(-sh, sh), camDist * 0.8 + rand(-sh, sh), camZ + camDist * 0.6);
-  camera.lookAt(camX, 0, camZ - 3.2);
+  const sh = shake * shake * 0.8;
+  // low camera looking up into the canopy: the swamp is a band at the bottom
+  camera.position.set(camX + rand(-sh, sh), Math.max(1.6, 3.2 + (camY - 9) * 0.6) + rand(-sh, sh), camDist);
+  camera.lookAt(camX, camY, 0);
 
-  // light follows player
-  sun.position.set(frog.x + 4, 12, camZ + 5);
-  sun.target.position.set(frog.x, 0, camZ - 3);
+  sun.position.set(camX - 8, 30, 14);
+  sun.target.position.set(camX, 6, 0);
 
-  // water follows camera, snapped to its grid so the waves stay put
-  water.position.set(0, 0, Math.round(camZ) - WATER_L / 2 + 16);
+  water.position.set(Math.round(camX / WATER_STEP) * WATER_STEP, 0, -WATER_D / 2 + 40);
   updateWater(time);
+  updateChunks(camX);
 
-  // palette by progress
-  const night = applyPhase(Math.max(0, frog.row));
-  ffMat.opacity = night * 0.9;
-  for (const f of fireflies) {
-    f.m.visible = night > 0.02;
-    if (!f.m.visible) continue;
-    f.m.position.set(
-      f.side * (BANK_X + 0.2 + f.ox + Math.sin(time * 0.7 + f.ph) * 0.4),
-      0.6 + Math.sin(time * 1.3 + f.ph) * 0.35,
-      camZ + f.oz + Math.cos(time * 0.5 + f.ph) * 0.6,
-    );
-    ffMat.opacity = night * (0.6 + 0.4 * Math.sin(time * 5));
+  const { night } = applyPhase(frog.x);
+  ambMat.opacity = 0.25 + night * 0.6 * (0.7 + 0.3 * Math.sin(time * 5));
+  for (const f of ambient) {
+    f.m.position.set(camX + f.ox + Math.sin(time * 0.5 + f.ph) * 1.2, f.oy + Math.sin(time * 0.9 + f.ph) * 0.6, f.oz);
   }
 
   updateParticles(dt);
@@ -965,5 +1065,9 @@ requestAnimationFrame(frame);
 
 // Test hook, only exposed with ?debug in the URL
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__lily = { frog, rows, save, get state() { return state; }, get score() { return score; }, ROW_GAP, HOP_TIME };
+  window.__ts = {
+    frog, get anchors() { return anchors; }, get thorns() { return thorns; }, save,
+    get state() { return state; }, get score() { return score; },
+    press, unpress,
+  };
 }
