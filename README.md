@@ -1,17 +1,25 @@
-# Tongue Swing 🐸
+# Frog's Day Out 🐸
 
-A one-thumb, low-poly endless swinging game for mobile browsers.
+A cosy, low-poly physics puzzle game for mobile browsers.
 
-Swing through a jungle swamp using your frog's sticky tongue.
+You're a tiny, floppy frog in a very big world. **Drag back anywhere and let go** to fling yourself around little dioramas: picnic blankets, kitchen floors and a garden. Each level has one playful goal:
 
-- **Hold** to shoot your tongue at the nearest glowing flower ahead and swing. While you hold, the tongue slowly reels in, so you swing faster.
-- **Let go** to fling yourself forward.
-- **Perfect Fling:** let go while you're moving up and forward (roughly 22–68°) at speed. You get a speed boost and a growing combo bonus.
-- **Don't fall in the swamp.** Pink-flowered lily pads give you one emergency bounce. Thorn balls start appearing after the first stretch.
-- **Eat fireflies** for gems 💎. Rare golden flies are worth 5. Spend gems on 9 frog skins, or 20 to keep a run going once.
-- A red flag on the water marks your **best distance**. The jungle moves through morning → golden hour → dusk → firefly night, and the gaps get wider as you go.
+| # | Level | Goal | Par |
+|---|---|---|---|
+| 1 | Snack Time | Hop onto the cupcake | 1 |
+| 2 | Tea for One | Land in the teacup | 1 |
+| 3 | Sugar Rush | Topple the sugar-cube tower | 1 |
+| 4 | Cherry Drop | Knock the cherry into the bowl | 1 |
+| 5 | Ding Dong | Ring the bell on top of the flowerpot | 2 |
+| 6 | Domino Day | Topple the book dominoes so the apple lands in the basket | 1 |
+| 7 | Marble Run | Roll the marble down the ramp into the bucket | 1 |
+| 8 | Spool Bowling | Slide across the polished floor and knock all 6 spools over | 2 |
 
-Score = metres travelled + bonuses (perfect flings, big air, close calls, golden flies).
+- **No timers, no dying.** Fall off the edge and you just pop back to the start. Restart any time.
+- **Stars:** 3 for finishing at par, 2 within par + 2, otherwise 1.
+- **Golden flies:** each level hides one ✨. Catch it mid-hop.
+- **Skins:** stars unlock 8 frog skins. Finding all 8 golden flies unlocks the ghost frog, Boo.
+- A dotted arc previews your hop while you aim. A longer drag means a bigger hop.
 
 ## Play
 
@@ -23,11 +31,9 @@ python3 -m http.server 8000
 
 Then open `http://<your-computer-ip>:8000` on a phone on the same Wi-Fi, and use "Add to Home Screen" for fullscreen.
 
-Desktop: hold Space / ↑ / W.
-
 ## Tech
 
-- [Three.js](https://threejs.org) r170 (vendored in `vendor/`, MIT licence). Everything is built from flat-shaded primitives, so there are no model files.
-- Rope-swing physics uses a fixed 120 Hz step with a slack-rope constraint.
-- Sound effects are synthesized live with the Web Audio API.
-- Progress is saved in `localStorage`. Gems and skins carry over from the earlier Lily Leap build.
+- [Three.js](https://threejs.org) r170 for rendering and [cannon-es](https://github.com/pmndrs/cannon-es) 0.20 for physics. Both are vendored in `vendor/` and MIT-licensed.
+- Everything is built from flat-shaded primitives, so there are no model files. Sound effects are synthesized with the Web Audio API.
+- Progress is saved in `localStorage`.
+- Every level was checked for solvability by brute-forcing launch angles and powers headlessly (open the game with `?debug` for the test hooks).
