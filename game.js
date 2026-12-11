@@ -567,7 +567,7 @@ function showTrajectory() {
   powerRing.scale.setScalar(0.8 + aim.power * 0.8);
   powerRing.material.color.setHSL(lerp(0.3, 0.02, aim.power), 0.8, 0.6);
 }
-function hideAim() { for (const d of dots) d.visible = false; powerRing.visible = false; }
+function hideAim() { for (const d of dots) d.visible = false; powerRing.visible = false; pullSvg.innerHTML = ''; }
 function launch(dir, power) {
   const v = launchVelocity(dir, power);
   // lift off the surface first, so ground friction can't eat the launch
@@ -589,13 +589,16 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   unlockAudio();
   if (!canLaunch()) return;
-  aim.active = true; aim.sx = e.clientX; aim.sy = e.clientY; aim.power = 0;
+  aim.active = true; aim.sx = aim.cx = e.clientX; aim.sy = aim.cy = e.clientY; aim.power = 0;
   aim.dir.set(Math.sin(-frog.yaw), 0, -Math.cos(frog.yaw));
+  drawPull();
 });
 window.addEventListener('pointermove', (e) => {
   if (!aim.active) return;
   aimFromDrag(e.clientX, e.clientY);
+  aim.cx = e.clientX; aim.cy = e.clientY;
   frog.yaw = Math.atan2(-aim.dir.x, -aim.dir.z);
+  drawPull();
 });
 function endAim() {
   if (!aim.active) return;
@@ -657,94 +660,178 @@ const sfx = {
   deny: () => tone(180, 0.18, 'sawtooth', 0.06, 120),
 };
 
-/* ---------------- UI ---------------- */
+/* ---------------- UI: a frog's day-trip scrapbook ---------------- */
 let state = 'title'; // title | levels | play | win
 const show = (id, on) => $(id).classList.toggle('hide', !on);
-function toast(html) { const t = $('toast'); t.innerHTML = html; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); }
+const STOP_TIME = [['9:00', 'am'], ['10:30', 'am'], ['11:45', 'am'], ['1:00', 'pm'], ['2:15', 'pm'], ['3:30', 'pm'], ['4:45', 'pm'], ['6:00', 'pm']];
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+const currentSkin = () => SKINS.find((s) => s.id === save.skin) || SKINS[0];
+
+const ICON = {
+  star: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.2l2.9 6.2 6.7.8-5 4.6 1.4 6.7L12 17.1l-6 3.4 1.4-6.7-5-4.6 6.7-.8z"/></svg>',
+  fly: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="7.5" cy="9" rx="5" ry="3.3" transform="rotate(-28 7.5 9)"/><ellipse cx="16.5" cy="9" rx="5" ry="3.3" transform="rotate(28 16.5 9)"/></g><ellipse cx="12" cy="14.5" rx="3.2" ry="5.2" fill="#f2c14e" stroke="currentColor" stroke-width="2"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  reset: '<svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M18.5 3.5v4.5H14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M10 6h10M10 12h10M10 18h7"/><path d="M3.5 6l1.5 1.5L7.5 4.5"/><circle cx="5" cy="12" r=".6"/><circle cx="5" cy="18" r=".6"/></g></svg>',
+  hanger: '<svg viewBox="0 0 24 24"><path d="M9.5 6.5a2.5 2.5 0 1 1 3.3 2.4c-.5.2-.8.6-.8 1.1v1L3 17.2c-.9.6-.5 1.8.6 1.8h16.8c1.1 0 1.5-1.2.6-1.8L12 11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const FOOT = (cls) => `<svg class="${cls}" viewBox="0 0 24 24"><ellipse cx="12" cy="17.5" rx="4.6" ry="3.8" fill="currentColor"/><path d="M12 15V5.8M10.6 16L5.3 8.6M13.4 16l5.3-7.4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/><circle cx="12" cy="4.4" r="2.3" fill="currentColor"/><circle cx="4.7" cy="7.6" r="2.3" fill="currentColor"/><circle cx="19.3" cy="7.6" r="2.3" fill="currentColor"/></svg>`;
+const FOOT_PAR = `<svg class="par" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 2"><ellipse cx="12" cy="17.5" rx="4.6" ry="3.8"/><circle cx="12" cy="4.4" r="2.3"/><circle cx="4.7" cy="7.6" r="2.3"/><circle cx="19.3" cy="7.6" r="2.3"/></g><path d="M12 13.4V7M10.4 14.3L6.4 9.4M13.6 14.3l4-4.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.2 2" fill="none"/></svg>`;
+
+// A die-cut sticker of a frog face for any skin (also used on the stamp and the itinerary).
+function frogFace(s, locked = false) {
+  const head = (a) => `<ellipse cx="50" cy="56" rx="42" ry="29" ${a}/><circle cx="27" cy="30" r="15" ${a}/><circle cx="73" cy="30" r="15" ${a}/>`;
+  const hat = s.hat === 'crown' ? 'crown' : s.hat === 'leaf' ? 'leaf' : '';
+  const hatShape = (a) => hat === 'crown' ? `<path d="M36 14 L36 -2 L43 7 L50 -6 L57 7 L64 -2 L64 14 Z" ${a}/>` : hat === 'leaf' ? `<ellipse cx="50" cy="10" rx="20" ry="9" transform="rotate(-12 50 10)" ${a}/>` : '';
+  if (locked) {
+    return `<svg class="frogface" viewBox="-12 -16 124 116" aria-hidden="true"><g fill="rgba(255,255,255,.5)" stroke="#3a2e26" stroke-opacity=".45" stroke-width="2.5" stroke-dasharray="6 5">${head('')}${hatShape('')}</g><text x="50" y="66" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="34" fill="#3a2e26" fill-opacity=".4">?</text></svg>`;
+  }
+  const body = hex(s.body), belly = hex(s.belly), eye = hex(s.eye ?? 0xffffff);
+  const hatCol = hat === 'crown' ? '#ffcc33' : '#3f9e3a';
+  return `<svg class="frogface" viewBox="-12 -16 124 116" aria-hidden="true">
+    <g fill="#fff" stroke="#fff" stroke-width="13" stroke-linejoin="round">${head('')}${hatShape('')}</g>
+    <g ${s.ghost ? 'opacity=".82"' : ''}>${head(`fill="${body}"`)}
+      <ellipse cx="50" cy="67" rx="27" ry="14" fill="${belly}"/>
+      <circle cx="27" cy="29" r="10" fill="${eye}"/><circle cx="73" cy="29" r="10" fill="${eye}"/>
+      <circle cx="29" cy="30" r="4.6" fill="#18181f"/><circle cx="71" cy="30" r="4.6" fill="#18181f"/>
+      <circle cx="31" cy="27.5" r="1.6" fill="#fff"/><circle cx="73" cy="27.5" r="1.6" fill="#fff"/>
+      <path d="M37 53 Q50 63 63 53" fill="none" stroke="#18181f" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="17" cy="52" rx="6.5" ry="3.6" fill="#ff8fa8" opacity=".85"/><ellipse cx="83" cy="52" rx="6.5" ry="3.6" fill="#ff8fa8" opacity=".85"/>
+      ${hatShape(`fill="${hatCol}" stroke="#3a2e26" stroke-opacity=".25" stroke-width="1.5"`)}
+    </g></svg>`;
+}
+function jarSVG(caught) {
+  const inside = caught
+    ? `<circle class="glow" cx="28" cy="41" r="13" fill="#ffd34d" opacity=".6"/><g transform="translate(28 41)"><ellipse cx="-5" cy="-5" rx="5.5" ry="3.4" transform="rotate(-30 -5 -5)" fill="#fff" opacity=".85" stroke="#3a2e26" stroke-width="1.5"/><ellipse cx="5" cy="-5" rx="5.5" ry="3.4" transform="rotate(30 5 -5)" fill="#fff" opacity=".85" stroke="#3a2e26" stroke-width="1.5"/><ellipse cx="0" cy="1" rx="3.6" ry="6" fill="#ffc533" stroke="#3a2e26" stroke-width="1.8"/></g>`
+    : `<text x="28" y="50" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="24" fill="#3a2e26" fill-opacity=".35">?</text>`;
+  return `<svg viewBox="0 0 56 66" aria-hidden="true"><rect x="13" y="3" width="30" height="9" rx="2" fill="#c9a978" stroke="#3a2e26" stroke-width="2.5"/><path d="M15 12 h26 q9 4 9 14 v26 q0 11 -11 11 h-22 q-11 0 -11 -11 v-26 q0 -10 9 -14z" fill="rgba(222,240,248,.7)" stroke="#3a2e26" stroke-width="2.5"/>${inside}<path d="M13 25 v22" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".85"/></svg>`;
+}
+function fillIcons(root = document) { for (const el of root.querySelectorAll('[data-icon]')) el.innerHTML = ICON[el.dataset.icon] || ''; }
+fillIcons();
+
+function toast(html) { const t = $('toast'); t.innerHTML = `<div class="scrap">${html}</div>`; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); }
+
+let shownHops = -1;
 function updateHud() {
-  $('hudLevel').textContent = `Level ${levelIdx + 1} · ${level.name}`;
+  const [t, ap] = STOP_TIME[levelIdx];
+  $('hudLevel').textContent = `Stop ${levelIdx + 1} · ${t} ${ap} · ${level.name}`;
   $('hudGoal').textContent = level.goal;
-  $('hudGoal').classList.toggle('done', won);
-  $('hudHops').textContent = hops;
-  $('hudPar').textContent = level.par;
-  const had = save.levels[levelIdx]?.fly;
-  $('hudFly').textContent = flyFound ? '✨ Found!' : had ? '✨ ✓' : '✨ ?';
+  $('note').classList.toggle('done', won);
+  // footprints: dashed outlines for par, filled prints for hops taken
+  const n = Math.max(hops, level.par), MAX = 7;
+  let html = '';
+  for (let i = 0; i < Math.min(n, MAX); i++) {
+    if (i < hops) html += FOOT('used' + (i >= level.par ? ' over' : '') + (i === hops - 1 && hops !== shownHops ? ' new' : ''));
+    else html += FOOT_PAR;
+  }
+  if (n > MAX) html += `<span class="more">+${n - MAX}</span>`;
+  $('hudFeet').innerHTML = html;
+  shownHops = hops;
+  $('hudHops').textContent = `${hops} ${hops === 1 ? 'hop' : 'hops'} · par ${level.par}`;
+  const caught = flyFound || !!save.levels[levelIdx]?.fly;
+  $('hudFly').innerHTML = jarSVG(caught);
+  $('hudFly').classList.toggle('caught', caught);
 }
 function refreshTitle() {
   $('titleStars').textContent = totalStars();
   $('titleFlies').textContent = totalFlies();
-  $('muteBtn').textContent = save.muted ? '🔇 Sound' : '🔊 Sound';
+  $('muteIcon').innerHTML = save.muted ? ICON.mute : ICON.sound;
+  $('muteLabel').textContent = save.muted ? 'sound off' : 'sound on';
 }
 const isUnlocked = (i) => i === 0 || !!save.levels[i - 1]?.done;
 function renderLevels() {
-  $('lvStars').textContent = totalStars();
-  const grid = $('lvGrid'); grid.innerHTML = '';
+  $('lvStars').textContent = `${totalStars()}/24`;
+  const list = $('lvGrid'); list.innerHTML = '';
   const firstOpen = LEVELS.findIndex((_, i) => isUnlocked(i) && !save.levels[i]?.done);
   LEVELS.forEach((L, i) => {
-    const rec = save.levels[i] || {}, open = isUnlocked(i);
-    const el = document.createElement('button');
-    el.className = 'lv' + (open ? '' : ' locked') + (i === firstOpen ? ' next' : '');
-    const st = [0, 1, 2].map((k) => `<span class="${k < (rec.stars || 0) ? '' : 'off'}">⭐</span>`).join('');
-    el.innerHTML = `<span class="num">LEVEL ${i + 1}</span><span class="nm"></span><span class="st"><span>${open ? st : '🔒'}</span><span class="${rec.fly ? '' : 'off'}">✨</span></span>`;
-    el.querySelector('.nm').textContent = L.name;
-    el.addEventListener('click', () => { if (!open) { sfx.deny(); return; } sfx.click(); startLevel(i); });
-    grid.appendChild(el);
+    const rec = save.levels[i] || {}, open = isUnlocked(i), done = !!rec.done, next = i === firstOpen;
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.className = 'stop' + (done ? ' done' : '') + (next ? ' next' : '') + (open ? '' : ' locked');
+    b.setAttribute('aria-label', `Stop ${i + 1}: ${L.name}${open ? '' : ' (locked)'}`);
+    const [t, ap] = STOP_TIME[i];
+    const stars = [0, 1, 2].map((k) => `<span class="${k < (rec.stars || 0) ? '' : 'off'}">${ICON.star}</span>`).join('');
+    b.innerHTML = `<span class="time">${t}<small>${ap}</small></span>
+      <span class="dot">${done ? ICON.check : next ? frogFace(currentSkin()) : ''}</span>
+      <span class="what"><span class="nm"></span><span class="gl"></span></span>
+      <span class="status">${done ? `<span class="visited">VISITED</span><span class="mini-stars">${stars}</span>` : ''}${rec.fly ? `<span class="jar-mini">${jarSVG(true)}</span>` : ''}</span>`;
+    b.querySelector('.nm').textContent = L.name;
+    b.querySelector('.gl').textContent = open ? L.goal : 'later…';
+    b.addEventListener('click', () => { if (!open) { sfx.deny(); return; } sfx.click(); startLevel(i); });
+    li.appendChild(b); list.appendChild(li);
   });
+  const nextEl = list.querySelector('.next');
+  if (nextEl) requestAnimationFrame(() => nextEl.scrollIntoView({ block: 'center' }));
 }
 function openLevels() {
   state = 'levels';
   renderLevels();
   show('title', false); show('hud', false); show('win', false); show('levels', true);
-  $('levels').querySelector('.card').classList.remove('pop-in'); void $('levels').offsetWidth; $('levels').querySelector('.card').classList.add('pop-in');
+  $('hint').classList.remove('show');
 }
 function startLevel(i) {
   loadLevel(i);
   state = 'play';
+  shownHops = -1;
   show('levels', false); show('title', false); show('win', false); show('hud', true);
+  const note = $('note'); note.classList.remove('flutter'); void note.offsetWidth; note.classList.add('flutter');
+  updateHud();
   $('hint').classList.toggle('show', !save.seenHint);
   setTimeout(() => sfx.ribbit(), 300);
 }
-const WIN_TITLES = ['Ribbiting!', 'Toadally!', 'Hop-tastic!', 'Delightful!', 'Un-frog-ettable!', 'Croaktacular!'];
+
+/* The win postcard: its photo is a real snapshot of the moment you won */
+let wantSnap = false, snapURL = '';
 function winLevel() {
   won = true;
   const stars = hops <= level.par ? 3 : hops <= level.par + 2 ? 2 : 1;
   const prev = save.levels[levelIdx] || {};
-  save.levels[levelIdx] = { done: true, stars: Math.max(prev.stars || 0, stars), fly: prev.fly || flyFound, best: Math.min(prev.best ?? 99, hops) };
+  const hadFly = !!prev.fly;
+  save.levels[levelIdx] = { done: true, stars: Math.max(prev.stars || 0, stars), fly: hadFly || flyFound, best: Math.min(prev.best ?? 99, hops) };
   persist();
   sfx.win(); setTimeout(() => sfx.ribbit(), 500);
   confetti(frogBody.position);
   updateHud();
+  setTimeout(() => { wantSnap = true; }, 380);
   setTimeout(() => {
     if (state !== 'play' || !won) return;
     state = 'win';
-    $('winTitle').textContent = WIN_TITLES[Math.floor(Math.random() * WIN_TITLES.length)];
-    $('winSub').textContent = `Level ${levelIdx + 1} · ${level.name}`;
-    $('winStars').innerHTML = [0, 1, 2].map((k) => `<span class="${k < stars ? '' : 'off'}">⭐</span>`).join('');
-    $('winHops').textContent = hops; $('winPar').textContent = level.par;
-    $('winFly').textContent = save.levels[levelIdx].fly ? '✨' : '—';
-    const last = levelIdx === LEVELS.length - 1;
-    $('nextBtn').textContent = last ? 'All done! 🎉' : 'Next level';
+    $('winPhoto').src = snapURL || '';
+    const cap = $('winCaption'); cap.textContent = '';
+    cap.append('Greetings from', document.createElement('br'), `${level.name}!`);
+    const small = document.createElement('small'); small.textContent = `stop ${levelIdx + 1} · ${STOP_TIME[levelIdx].join(' ')}`; cap.prepend(small);
+    $('winStars').innerHTML = [0, 1, 2].map((k) => `<span class="${k < stars ? 'on' : ''}">${ICON.star}</span>`).join('');
+    $('stampFace').innerHTML = frogFace(currentSkin());
+    $('pmStop').textContent = `STOP ${levelIdx + 1}`;
+    const p = level.par, hs = `${hops} hop${hops === 1 ? '' : 's'}`;
+    const lines = [
+      hops < p ? `Did it in ${hs}. Under par?!` : hops === p ? `Did it in ${hs}. Right on par!` : hops <= p + 2 ? `Took ${hs} (par ${p}). So close!` : `Took ${hs}. Par is ${p}, but who's counting?`,
+      flyFound ? 'Caught the golden fly too!' : hadFly ? 'Already got this stop\'s fly.' : 'Heard a golden fly buzzing somewhere…',
+    ];
+    const msg = $('winMsg'); msg.textContent = '';
+    for (const l of lines) { const el = document.createElement('p'); el.textContent = l; msg.appendChild(el); }
+    const sign = document.createElement('p'); sign.className = 'sign'; sign.textContent = `love, ${currentSkin().name} x`; msg.appendChild(sign);
+    $('nextBtn').textContent = levelIdx === LEVELS.length - 1 ? 'Home time' : 'Next stop';
     show('win', true); show('hud', false);
-    $('win').querySelector('.card').classList.remove('pop-in'); void $('win').offsetWidth; $('win').querySelector('.card').classList.add('pop-in');
   }, 1300);
 }
 
-/* Skins */
-let shopFrom = 'title';
-function openShop() {
-  shopFrom = state;
-  renderShop(); show('shop', true);
-}
+/* Wardrobe: a sheet of die-cut stickers */
+function openShop() { renderShop(); show('shop', true); }
 function renderShop() {
   $('shopStars').textContent = totalStars();
   const grid = $('skinGrid'); grid.innerHTML = '';
-  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
   for (const s of SKINS) {
-    const open = skinUnlocked(s);
+    const open = skinUnlocked(s), on = save.skin === s.id;
     const el = document.createElement('button');
-    el.className = 'skin' + (save.skin === s.id ? ' equipped' : '') + (open ? '' : ' locked');
-    el.innerHTML = `<div class="swatch" style="--c:${hex(s.body)};background:radial-gradient(circle at 50% 75%, ${hex(s.belly)} 0 34%, ${hex(s.body)} 36%)"></div>
-      <div>${s.name}</div><div class="req">${save.skin === s.id ? 'Wearing' : open ? 'Tap to wear' : s.flies ? `✨ all ${s.flies} flies` : `⭐ ${s.need}`}</div>`;
+    el.className = 'sticker' + (on ? ' on' : '') + (open ? '' : ' locked');
+    el.setAttribute('aria-label', `${s.name}${open ? '' : ' (locked)'}`);
+    const req = on ? 'wearing!' : open ? 'tap to wear' : s.flies ? `${ICON.fly} all ${s.flies}` : `${ICON.star} ${s.need}`;
+    el.innerHTML = `${frogFace(s, !open)}<span class="sn"></span><span class="sr">${req}</span>`;
+    el.querySelector('.sn').textContent = s.name;
     el.addEventListener('click', () => {
       if (!open) { sfx.deny(); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); return; }
       save.skin = s.id; persist(); equipSkin(s.id); frog.squashV = 8; sfx.ribbit(); renderShop();
@@ -753,17 +840,28 @@ function renderShop() {
   }
 }
 
+/* Slingshot overlay while aiming */
+const pullSvg = $('pull');
+function drawPull() {
+  if (!aim.active) { pullSvg.innerHTML = ''; return; }
+  const p = aim.power, sx = aim.sx, sy = aim.sy, cx = aim.cx ?? sx, cy = aim.cy ?? sy;
+  const label = p < 0.06 ? 'pull back…' : p < 0.35 ? 'little hop' : p < 0.65 ? 'hop!' : p < 0.9 ? 'big hop!' : 'MEGA hop!!';
+  const ty = sy - 46 - p * 10;
+  pullSvg.innerHTML = `<circle cx="${sx}" cy="${sy}" r="30" fill="rgba(251,244,228,.35)" stroke="#3a2e26" stroke-width="3" stroke-dasharray="7 6"/>
+    <line x1="${sx}" y1="${sy}" x2="${cx}" y2="${cy}" stroke="#3a2e26" stroke-width="10" stroke-linecap="round"/>
+    <line x1="${sx}" y1="${sy}" x2="${cx}" y2="${cy}" stroke="#d9452b" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="${cx}" cy="${cy}" r="${15 + p * 5}" fill="#d9452b" stroke="#3a2e26" stroke-width="3"/>
+    <text x="${sx}" y="${ty}" text-anchor="middle" transform="rotate(-4 ${sx} ${ty})" font-size="${26 + p * 10}">${label}</text>`;
+}
+
 const onBtn = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); unlockAudio(); sfx.click(); fn(); });
-onBtn('playBtn', () => {
-  const next = LEVELS.findIndex((_, i) => isUnlocked(i) && !save.levels[i]?.done);
-  if (totalStars() === 0) startLevel(0); else if (next >= 0) openLevels(); else openLevels();
-});
+onBtn('playBtn', () => { if (totalStars() === 0) startLevel(0); else openLevels(); });
 onBtn('skinsBtn', openShop);
 onBtn('shopClose', () => { show('shop', false); refreshTitle(); });
 onBtn('muteBtn', () => { save.muted = !save.muted; persist(); refreshTitle(); });
 onBtn('levelsBack', () => { state = 'title'; show('levels', false); show('title', true); refreshTitle(); loadLevel(0); });
 onBtn('hudBack', openLevels);
-onBtn('hudReset', () => { loadLevel(levelIdx); state = 'play'; });
+onBtn('hudReset', () => { loadLevel(levelIdx); state = 'play'; shownHops = -1; updateHud(); });
 onBtn('replayBtn', () => startLevel(levelIdx));
 onBtn('winLevels', openLevels);
 onBtn('nextBtn', () => { if (levelIdx < LEVELS.length - 1) startLevel(levelIdx + 1); else openLevels(); });
@@ -827,7 +925,7 @@ function update(dt) {
     if (!flyFound && state === 'play' && Math.min(flyMesh.position.distanceTo(frogRoot.position), flyMesh.position.distanceTo(tmpV.set(p.x, p.y, p.z))) < 0.8) {
       flyFound = true;
       sfx.fly(); sparkle(flyMesh.position.x, flyMesh.position.y, flyMesh.position.z, 18);
-      toast('✨ Golden fly!');
+      toast('Golden fly!<small>into the jar it goes</small>');
       if (won || save.levels[levelIdx]?.done) { save.levels[levelIdx].fly = true; persist(); }
       updateHud();
     }
@@ -865,6 +963,7 @@ function frame(now) {
   last = now;
   update(dt);
   renderer.render(scene, camera);
+  if (wantSnap) { wantSnap = false; try { snapURL = canvas.toDataURL('image/jpeg', 0.82); } catch { snapURL = ''; } }
   requestAnimationFrame(frame);
 }
 

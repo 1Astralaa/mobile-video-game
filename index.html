@@ -3,202 +3,354 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#cfe8f3">
+<meta name="theme-color" content="#e3c99d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Frog's Day Out</title>
-<meta name="claude:search" content="Frog's Day Out is a cosy low-poly 3D physics puzzle game for phones. You fling a tiny floppy frog around giant picnic, kitchen and garden dioramas to knock cherries into bowls, topple sugar-cube towers, ring bells and bowl over cotton spools. Relaxed hand-made levels with stars, hidden golden flies and unlockable frog skins. A casual slingshot physics puzzler.">
+<meta name="claude:search" content="Frog's Day Out is a cosy low-poly 3D physics puzzle game for phones, presented as a tiny frog's day-trip scrapbook. You fling a floppy frog around giant picnic, kitchen and garden dioramas to knock cherries into bowls, topple sugar-cube towers, ring bells and bowl over cotton spools. Levels are stops on a hand-written itinerary, wins come as postcards, and frog skins are stickers. A casual slingshot physics puzzler.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
 <style>
   /*
-    VOICE: cosy, playful, picture-book.
-    IDEA: a tiny frog's day out in a giant world, shown as little dioramas.
-    PICTURE: the 3D diorama fills the screen; UI floats on top as soft paper cards.
-    COLOUR/TYPE: warm cream cards, tomato-red accent, leaf green, rounded heavy type.
-    LAYOUT: portrait-first, HUD top, controls under the thumb.
+    VOICE: a tiny frog's day-trip scrapbook: warm, handmade, a little silly.
+    IDEA: every screen is a paper thing from a day out: admission ticket, itinerary notebook, sticky note, postcard, sticker sheet.
+    PICTURE: the 3D diorama stays full-bleed; paper objects are taped over it, with hard ink shadows like printed zines.
+    COLOUR/TYPE: kraft, cream paper, ink brown, tomato stamp red, pond green, washi blue/yellow/pink. Bagel Fat One for print, Caveat for handwriting.
+    LAYOUT: portrait-first; goal top, tallies bottom, thumbs free in the middle for aiming.
   */
   :root {
-    --ink: #2d2a32;
-    --cream: #fff8ec;
-    --accent: #f0624d;
-    --accent-dark: #c2473a;
-    --leaf: #56b84f;
-    --leaf-dark: #3a8f3a;
-    --gold: #ffc533;
-    --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --ink: #3a2e26;
+    --ink-soft: #6d5a4c;
+    --paper: #fbf4e4;
+    --kraft: #e3c99d;
+    --kraft-dark: #c9a978;
+    --red: #d9452b;
+    --red-dark: #a8321d;
+    --pond: #3f8f4e;
+    --note: #ffe27a;
+    --washi-blue: #8cc7d9;
+    --washi-yellow: #f2c14e;
+    --washi-pink: #f2a2b8;
+    --hard: 3px 4px 0 rgba(58,46,38,.28);
+    --print: "Bagel Fat One", "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+    --hand: "Caveat", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+    --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .3  0 0 0 0 .22  0 0 0 0 .12  0 0 0 .11 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe8f3; touch-action: none;
-    -webkit-user-select: none; user-select: none; font-family: var(--font); color: var(--ink); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; min-width: 0; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--kraft); touch-action: none;
+    -webkit-user-select: none; user-select: none; color: var(--ink); font-family: var(--print); }
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  .layer { position: fixed; inset: 0; pointer-events: none; transition: opacity .3s; }
-  .layer.hide { opacity: 0; }
+  .layer { position: fixed; inset: 0; pointer-events: none; }
   .layer.hide, .layer.hide * { pointer-events: none !important; }
-  button { font-family: var(--font); pointer-events: auto; cursor: pointer; border: 0; color: var(--ink); }
-  .btn { background: var(--cream); font-weight: 900; font-size: 17px; padding: 12px 20px; border-radius: 16px; min-height: 46px;
-    box-shadow: 0 5px 0 rgba(45,42,50,.22); transition: transform .08s; }
-  .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(45,42,50,.22); }
-  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 5px 0 var(--accent-dark); font-size: 22px; padding: 14px 34px; }
-  .btn.green { background: var(--leaf); color: #fff; box-shadow: 0 5px 0 var(--leaf-dark); }
-  .round { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,248,236,.94); font-size: 20px; font-weight: 900;
-    box-shadow: 0 4px 0 rgba(45,42,50,.2); display: grid; place-items: center; }
-  .round:active { transform: translateY(2px); }
-  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-  .pill { background: rgba(255,248,236,.94); border-radius: 999px; padding: 6px 14px; font-weight: 800; font-size: 16px;
-    display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 0 rgba(45,42,50,.16); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; }
+  button:focus-visible { outline: 3px dashed var(--red); outline-offset: 4px; }
+  svg { display: block; }
+  .hand { font-family: var(--hand); font-weight: 700; }
+  .paper { background: var(--grain), var(--paper); }
+  .kraft { background: var(--grain), var(--kraft); }
 
-  /* Title */
+  /* washi tape */
+  .tape { position: absolute; height: 24px; width: 84px; opacity: .88; z-index: 2;
+    background: repeating-linear-gradient(-45deg, rgba(255,255,255,.38) 0 5px, transparent 5px 11px), var(--washi-blue);
+    clip-path: polygon(3% 0, 97% 4%, 100% 30%, 96% 55%, 100% 100%, 2% 96%, 0 70%, 4% 45%, 0 12%); }
+  .tape.yellow { background: repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 3px, transparent 3px 9px), var(--washi-yellow); }
+  .tape.pink { background: radial-gradient(circle, rgba(255,255,255,.5) 2px, transparent 2.5px) 0 0/9px 9px, var(--washi-pink); }
+
+  /* enamel-pin round buttons */
+  .pin { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--ink);
+    border: 3px solid var(--ink); box-shadow: 2px 4px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
+  .pin svg { width: 24px; height: 24px; }
+  .pin:active { transform: translate(2px, 3px); box-shadow: 0 1px 0 var(--ink); }
+  .pin.red { background: var(--red); color: var(--paper); }
+  .pin-label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-family: var(--hand); font-weight: 700; font-size: 18px; color: var(--paper);
+    text-shadow: 0 2px 0 rgba(58,46,38,.6); }
+
+  /* ticket button: notched ends, dashed inner rule */
+  .ticket-btn { position: relative; background: var(--red); color: var(--paper); font-size: 24px; padding: 16px 40px 17px; line-height: 1;
+    -webkit-mask: radial-gradient(circle at 0 50%, transparent 11px, #000 12px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 11px, #000 12px) right / 51% 100% no-repeat;
+    mask: radial-gradient(circle at 0 50%, transparent 11px, #000 12px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 11px, #000 12px) right / 51% 100% no-repeat;
+    filter: drop-shadow(3px 4px 0 var(--red-dark)); transition: transform .08s; min-height: 56px; }
+  .ticket-btn::after { content: ""; position: absolute; inset: 6px 18px; border: 2px dashed rgba(251,244,228,.55); border-radius: 4px; pointer-events: none; }
+  .ticket-btn:active { transform: translateY(3px); }
+
+  /* ===== TITLE: admission ticket ===== */
   #title { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-    padding: calc(env(safe-area-inset-top) + 8vh) 20px calc(env(safe-area-inset-bottom) + 36px); }
-  .logo { text-align: center; }
-  .logo h1 { margin: 0; font-size: clamp(50px, 14vw, 82px); line-height: .88; font-weight: 900; color: #fff; letter-spacing: -2px;
-    text-shadow: 0 5px 0 var(--leaf-dark), 0 10px 0 rgba(45,42,50,.2); transform: rotate(-3deg); }
-  .logo h1 span { display: block; color: #ffe08a; font-size: .8em; text-shadow: 0 5px 0 #d9822b, 0 10px 0 rgba(45,42,50,.2); transform: translateX(14px) rotate(2deg); }
-  .logo p { margin: 16px 0 0; font-weight: 800; color: #fff; text-shadow: 0 2px 0 rgba(45,42,50,.35); font-size: 16px; }
-  .title-bottom { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    padding: calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 30px); transition: opacity .35s; }
+  #title.hide { opacity: 0; }
+  .admit { position: relative; width: min(90vw, 390px); display: grid; grid-template-columns: minmax(0, 1fr) 74px; transform: rotate(-4deg);
+    filter: drop-shadow(4px 6px 0 rgba(58,46,38,.3)); animation: tossIn .7s cubic-bezier(.2,1.3,.4,1) both; }
+  .admit-body, .admit-stub { background: var(--grain), var(--kraft); }
+  .admit-body { padding: 22px 16px 20px 30px; border-radius: 12px 0 0 12px;
+    -webkit-mask: radial-gradient(circle at 0 50%, transparent 14px, #000 15px); mask: radial-gradient(circle at 0 50%, transparent 14px, #000 15px); }
+  .admit-stub { border-radius: 0 12px 12px 0; border-left: 3px dashed var(--kraft-dark); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px 4px;
+    -webkit-mask: radial-gradient(circle at 100% 50%, transparent 14px, #000 15px); mask: radial-gradient(circle at 100% 50%, transparent 14px, #000 15px); }
+  .admit-kicker { font-size: 13px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+  .admit-kicker::before, .admit-kicker::after { content: ""; height: 2px; flex: 1; background: var(--ink-soft); opacity: .4; }
+  .admit h1 { margin: 8px 0 2px; font-size: clamp(46px, 14.5vw, 66px); line-height: .86; font-weight: 400; color: var(--red);
+    text-shadow: 3px 3px 0 rgba(63,143,78,.75); letter-spacing: -1px; }
+  .admit h1 small { display: block; font-size: .55em; color: var(--pond); text-shadow: 2px 2px 0 rgba(217,69,43,.45); transform: rotate(-3deg) translateX(-2px); margin-bottom: 4px; }
+  .admit-tag { font-family: var(--hand); font-weight: 700; font-size: 22px; line-height: 1; color: var(--ink); margin-top: 8px; }
+  .admit-no { font-size: 11px; color: var(--ink-soft); margin-top: 10px; }
+  .stub-v { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 14px; color: var(--red); }
+  .stub-stat { font-family: var(--hand); font-weight: 700; font-size: 22px; line-height: .95; text-align: center; }
+  .stub-stat svg { width: 22px; height: 22px; margin: 0 auto 2px; }
+  .hole { position: absolute; left: 8px; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: rgba(58,46,38,.55); box-shadow: inset 1px 2px 2px rgba(0,0,0,.4); }
+  .title-bottom { display: flex; flex-direction: column; align-items: center; gap: 22px; animation: rise .6s .2s cubic-bezier(.2,1.2,.4,1) both; }
+  .title-pins { display: flex; gap: 34px; }
+  @keyframes tossIn { from { transform: translateY(-60px) rotate(-14deg) scale(.85); opacity: 0; } }
+  @keyframes rise { from { transform: translateY(30px); opacity: 0; } }
 
-  /* Level select */
-  #levels { display: flex; align-items: center; justify-content: center; background: rgba(40,60,70,.28); }
-  .card { background: var(--cream); border-radius: 26px; padding: 20px; width: min(92vw, 420px); text-align: center;
-    box-shadow: 0 10px 0 rgba(45,42,50,.22); pointer-events: auto; max-height: 88vh; display: flex; flex-direction: column; }
-  .card.pop-in { animation: cardIn .4s cubic-bezier(.2,1.4,.4,1); }
-  @keyframes cardIn { from { transform: translateY(40px) scale(.9); opacity: 0; } }
-  .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
-  .card-head h2 { margin: 0; font-size: 26px; font-weight: 900; }
-  .lv-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; overflow-y: auto; padding: 4px 4px 8px; }
-  .lv { background: #fff; border-radius: 18px; padding: 12px 10px 10px; box-shadow: 0 4px 0 rgba(45,42,50,.14); text-align: left;
-    display: flex; flex-direction: column; gap: 4px; min-height: 92px; border: 3px solid transparent; }
-  .lv .num { font-size: 13px; font-weight: 900; color: #9a8f86; }
-  .lv .nm { font-size: 17px; font-weight: 900; line-height: 1.1; }
-  .lv .st { font-size: 16px; letter-spacing: 1px; margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
-  .lv .st .off { opacity: .22; filter: grayscale(1); }
-  .lv.locked { background: #efe7db; color: #a79c92; }
-  .lv.next { border-color: var(--accent); }
+  /* ===== LEVELS: itinerary notebook ===== */
+  #levels { transition: opacity .3s; background: rgba(40,32,26,.25); }
+  #levels.hide { opacity: 0; }
+  .notebook { position: absolute; left: max(3vw, 8px); right: max(3vw, 8px); top: calc(env(safe-area-inset-top) + 34px); bottom: 0; max-width: 520px; margin: 0 auto;
+    border-radius: 14px 14px 0 0; box-shadow: 0 -4px 0 rgba(58,46,38,.18), 6px 0 0 rgba(58,46,38,.12); pointer-events: auto;
+    background: var(--grain), linear-gradient(90deg, transparent 46px, #e98f86 46px 48px, transparent 48px), repeating-linear-gradient(var(--paper) 0 33px, #bcd6e6 33px 34px);
+    background-color: var(--paper); transform: translateY(0); transition: transform .45s cubic-bezier(.2,1.1,.3,1); display: flex; flex-direction: column; }
+  #levels.hide .notebook { transform: translateY(105%); }
+  .spiral { position: absolute; top: -12px; left: 18px; right: 18px; height: 24px;
+    background: radial-gradient(circle at 50% 70%, rgba(58,46,38,.65) 4px, transparent 4.5px) 0 0 / 26px 24px repeat-x; }
+  .spiral::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #9aa3ab 3px, transparent 3px) 11px -6px / 26px 16px repeat-x; border-radius: 4px; }
+  .nb-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 26px 16px 4px 58px; }
+  .nb-head h2 { margin: 0; font-family: var(--hand); font-weight: 700; font-size: 44px; line-height: 1; position: relative; }
+  .nb-head h2 svg { position: absolute; left: -4px; right: -8px; bottom: -8px; width: calc(100% + 12px); height: 12px; }
+  .nb-day { font-family: var(--hand); font-size: 19px; color: var(--ink-soft); font-weight: 600; }
+  .tab-back { position: absolute; top: -30px; left: 12px; height: 42px; padding: 0 14px 8px; display: flex; align-items: center; gap: 4px;
+    border-radius: 10px 10px 0 0; font-size: 15px; background: var(--grain), var(--kraft); box-shadow: inset 0 -6px 6px -6px rgba(58,46,38,.3); }
+  .tab-back svg { width: 18px; height: 18px; }
+  .star-stamp { display: inline-flex; align-items: center; gap: 4px; color: var(--red); border: 2.5px solid var(--red); border-radius: 8px; padding: 3px 8px; transform: rotate(4deg); font-size: 16px; mix-blend-mode: multiply; }
+  .star-stamp svg { width: 16px; height: 16px; }
+  .stops { list-style: none; margin: 6px 0 0; padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px) 0; overflow-y: auto; flex: 1; position: relative; }
+  .stops::before { content: ""; position: absolute; left: 70px; top: 18px; bottom: 30px; border-left: 3px dashed rgba(63,143,78,.55); }
+  .stop { display: grid; grid-template-columns: 54px 34px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 8px 0; width: 100%; text-align: left; min-height: 68px; position: relative; }
+  .stop .time { font-family: var(--hand); font-weight: 700; font-size: 21px; text-align: right; line-height: .9; color: var(--ink-soft); }
+  .stop .time small { display: block; font-size: 14px; }
+  .stop .dot { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--ink); background: var(--paper); justify-self: center; display: grid; place-items: center; z-index: 1; }
+  .stop .dot svg { width: 16px; height: 16px; }
+  .stop.done .dot { background: var(--pond); border-color: var(--pond); color: var(--paper); }
+  .stop.next .dot { width: 40px; height: 34px; border: 0; background: none; }
+  .stop.next .dot svg { width: 40px; height: 34px; animation: bob 1.4s ease-in-out infinite; }
+  .stop.locked .dot { border-style: dashed; border-color: rgba(58,46,38,.35); }
+  @keyframes bob { 50% { transform: translateY(-4px) rotate(-4deg); } }
+  .stop .what { display: flex; flex-direction: column; gap: 1px; }
+  .stop .nm { font-size: 19px; line-height: 1.05; position: relative; width: fit-content; }
+  .stop.next .nm { background: linear-gradient(transparent 52%, rgba(255,226,122,.95) 52% 92%, transparent 92%); padding: 0 4px; margin-left: -4px; }
+  .stop .gl { font-family: var(--hand); font-weight: 600; font-size: 18px; line-height: 1.05; color: var(--ink-soft); }
+  .stop.locked .nm, .stop.locked .gl { color: rgba(58,46,38,.35); }
+  .stop .status { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-right: 6px; }
+  .visited { color: var(--red); border: 2.5px double var(--red); border-radius: 6px; padding: 2px 6px 1px; font-size: 12px; transform: rotate(-11deg); mix-blend-mode: multiply; opacity: .9; }
+  .mini-stars { display: flex; gap: 1px; color: var(--red); }
+  .mini-stars svg { width: 14px; height: 14px; }
+  .mini-stars .off { opacity: .2; }
+  .jar-mini svg { width: 18px; height: 22px; }
 
-  /* HUD */
-  #hud { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 12px) 14px 0; }
-  .hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  .goal { flex: 1; text-align: center; background: rgba(255,248,236,.94); border-radius: 18px; padding: 8px 12px 10px;
-    box-shadow: 0 4px 0 rgba(45,42,50,.16); }
-  .goal .lvname { font-size: 12px; font-weight: 900; color: #9a8f86; }
-  .goal .gtext { font-size: 17px; font-weight: 900; line-height: 1.2; }
-  .goal .gtext.done { color: var(--leaf-dark); }
-  .hud-sub { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
-  #hint { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 50px); transform: translateX(-50%);
-    font-weight: 900; font-size: 19px; color: #fff; text-shadow: 0 3px 0 rgba(45,42,50,.4); text-align: center; white-space: nowrap; opacity: 0; transition: opacity .3s; }
+  /* ===== HUD ===== */
+  #hud { transition: opacity .3s; }
+  #hud.hide { opacity: 0; }
+  .hud-top { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 12px); display: flex; justify-content: space-between; align-items: flex-start; padding: 0 12px; gap: 8px; }
+  .note { position: relative; flex: 0 1 290px; margin-top: 8px; background: var(--grain), var(--note); padding: 16px 16px 20px; transform: rotate(-1.6deg);
+    filter: drop-shadow(2px 4px 0 rgba(58,46,38,.22)); clip-path: polygon(0 0, 100% 0, 100% 92%, 94% 97%, 88% 93%, 81% 99%, 74% 94%, 66% 98%, 58% 93%, 50% 99%, 42% 94%, 34% 98%, 27% 93%, 19% 99%, 12% 94%, 6% 98%, 0 93%); }
+  .note-wrap { position: relative; flex: 0 1 290px; display: flex; justify-content: center; }
+  .note-wrap .tape { top: -2px; left: 50%; transform: translateX(-50%) rotate(-3deg); width: 74px; }
+  .note.flutter { animation: flutter .6s cubic-bezier(.2,1.5,.4,1); }
+  @keyframes flutter { from { transform: rotate(-8deg) translateY(-14px); } }
+  .note-stop { font-size: 12px; color: rgba(58,46,38,.6); }
+  .note-goal { font-family: var(--hand); font-weight: 700; font-size: 26px; line-height: 1; margin-top: 4px; position: relative; text-wrap: balance; }
+  .note-goal .strike { position: absolute; inset: -2px -6px; width: calc(100% + 12px); height: calc(100% + 4px); pointer-events: none; overflow: visible; }
+  .note-goal .strike path { stroke-dasharray: 600; stroke-dashoffset: 600; }
+  .note.done .note-goal .strike path { animation: draw .6s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .hud-pin { width: 46px; height: 46px; margin-top: 4px; }
+  .hud-pin svg { width: 22px; height: 22px; }
+  .hud-bottom { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; justify-content: space-between; align-items: flex-end; }
+  .tally { position: relative; padding: 10px 14px 8px; transform: rotate(1.5deg); filter: drop-shadow(2px 3px 0 rgba(58,46,38,.22)); background: var(--grain), var(--paper); border-radius: 3px; }
+  .tally .tape { top: -12px; left: -14px; width: 50px; height: 20px; transform: rotate(-35deg); }
+  .feet { display: flex; gap: 3px; align-items: center; min-height: 26px; }
+  .feet svg { width: 24px; height: 24px; }
+  .feet .used { color: var(--pond); }
+  .feet .new { animation: stampIn .35s cubic-bezier(.2,1.8,.4,1); }
+  .feet .over { color: #e0892b; }
+  .feet .par { color: rgba(58,46,38,.4); }
+  .feet .more { font-family: var(--hand); font-weight: 700; font-size: 22px; color: #e0892b; }
+  @keyframes stampIn { from { transform: scale(1.8) rotate(-20deg); opacity: 0; } }
+  .tally-label { font-family: var(--hand); font-weight: 700; font-size: 18px; line-height: 1; color: var(--ink-soft); }
+  .jar { width: 56px; height: 66px; filter: drop-shadow(2px 3px 0 rgba(58,46,38,.25)); }
+  .jar.caught .glow { animation: glow 1.2s ease-in-out infinite; }
+  @keyframes glow { 50% { opacity: .35; } }
+
+  /* hint + toast + aiming */
+  #hint { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 108px); transform: translateX(-50%) rotate(-2deg); text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
   #hint.show { opacity: 1; }
-  #hint .hand { display: inline-block; font-size: 30px; animation: drag 1.6s ease-in-out infinite; }
-  @keyframes drag { 0%, 15% { transform: translateY(-14px); opacity: 0; } 25% { opacity: 1; transform: translateY(-14px); } 70% { transform: translateY(18px); opacity: 1; } 85%, 100% { transform: translateY(18px); opacity: 0; } }
+  #hint .scrap { font-family: var(--hand); font-weight: 700; font-size: 26px; padding: 6px 16px 8px; background: var(--grain), var(--paper); filter: drop-shadow(2px 3px 0 rgba(58,46,38,.25)); white-space: nowrap; }
+  #hint svg { width: 120px; height: 70px; margin: 0 auto -6px; }
+  #hint svg .finger { animation: pull 1.8s ease-in-out infinite; }
+  @keyframes pull { 0%, 10% { transform: translate(0, 0); } 60% { transform: translate(0, 26px); } 70%, 100% { transform: translate(0, -6px); opacity: 0; } }
+  #toast { position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%) rotate(-4deg); opacity: 0; pointer-events: none; text-align: center; }
+  #toast .scrap { font-family: var(--hand); font-weight: 700; font-size: 40px; line-height: .9; padding: 8px 20px 12px; background: var(--grain), var(--paper); filter: drop-shadow(3px 4px 0 rgba(58,46,38,.3)); }
+  #toast .scrap small { display: block; font-size: 21px; color: var(--ink-soft); }
+  #toast.show { animation: toast 1.7s cubic-bezier(.2,1.3,.4,1) forwards; }
+  @keyframes toast { 0% { opacity: 0; transform: translate(-50%,-40%) rotate(-14deg) scale(.7);} 14% { opacity: 1; transform: translate(-50%,-50%) rotate(-4deg) scale(1);} 78% { opacity: 1;} 100% { opacity: 0; transform: translate(-50%,-62%) rotate(-2deg);} }
+  #pull { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #pull text { font-family: var(--hand); font-weight: 700; font-size: 28px; paint-order: stroke; stroke: var(--paper); stroke-width: 6px; stroke-linejoin: round; fill: var(--ink); }
 
-  #toast { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%); font-weight: 900; font-size: 26px; color: #fff;
-    text-shadow: 0 4px 0 rgba(45,42,50,.35); opacity: 0; text-align: center; pointer-events: none; }
-  #toast.show { animation: toast 1.6s ease-out forwards; }
-  #toast small { display: block; font-size: 15px; }
-  @keyframes toast { 0% { opacity: 0; transform: translate(-50%,-30%) scale(.8);} 15% { opacity: 1; transform: translate(-50%,-50%) scale(1.06);} 25% { transform: translate(-50%,-50%) scale(1);} 75% { opacity: 1;} 100% { opacity: 0; transform: translate(-50%,-70%);} }
+  /* ===== WIN: postcard ===== */
+  #win { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(40,32,26,.35); transition: opacity .3s;
+    padding: calc(env(safe-area-inset-top) + 16px) 14px calc(env(safe-area-inset-bottom) + 20px); }
+  #win.hide { opacity: 0; }
+  .postcard { position: relative; width: min(92vw, 400px); padding: 12px 12px 14px; background: var(--grain), var(--paper); border-radius: 4px;
+    box-shadow: 5px 7px 0 rgba(58,46,38,.32); transform: rotate(-2.5deg); pointer-events: auto; }
+  #win:not(.hide) .postcard { animation: postIn .7s cubic-bezier(.2,1.25,.35,1) both; }
+  @keyframes postIn { from { transform: translate(40vw, 30vh) rotate(28deg) scale(.6); opacity: 0; } }
+  .photo { position: relative; aspect-ratio: 4 / 3; background: #cfe3c6; overflow: hidden; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(58,46,38,.15); }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(1.08) contrast(1.04); }
+  .photo::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 40px rgba(80,50,20,.25); }
+  .photo-caption { position: absolute; left: 10px; bottom: 8px; font-size: clamp(20px, 6vw, 28px); color: var(--paper); line-height: .95; text-shadow: 2px 2px 0 var(--red), 4px 4px 0 rgba(58,46,38,.4); transform: rotate(-3deg); max-width: 70%; }
+  .photo-caption small { display: block; font-size: .5em; color: var(--paper); text-shadow: 1px 1px 0 var(--ink); }
+  .stamp { position: absolute; top: -14px; right: 10px; width: 88px; padding: 7px; transform: rotate(7deg); filter: drop-shadow(2px 3px 0 rgba(58,46,38,.3));
+    background: radial-gradient(circle, transparent 3.6px, var(--paper) 4px) -6px -6px / 12px 12px; z-index: 2; }
+  .stamp-in { background: #4f9bb8; padding: 6px 4px 5px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .stamp-in svg.frogface { width: 54px; height: 44px; }
+  .stamp-stars { display: flex; gap: 1px; }
+  .stamp-stars svg { width: 18px; height: 18px; color: rgba(251,244,228,.35); }
+  .stamp-stars .on svg { color: #ffd34d; filter: drop-shadow(0 1.5px 0 rgba(58,46,38,.45)); }
+  .stamp-stars .on { animation: stampIn .35s cubic-bezier(.2,1.8,.4,1) both; }
+  .stamp-stars .on:nth-child(2) { animation-delay: .5s; } .stamp-stars .on:nth-child(3) { animation-delay: .7s; }
+  .stamp-stars .on:nth-child(1) { animation-delay: .3s; }
+  .stamp-val { font-size: 10px; color: var(--paper); }
+  .postmark { position: absolute; top: 58px; right: 84px; width: 96px; height: 70px; color: rgba(58,46,38,.7); transform: rotate(-10deg); z-index: 3; mix-blend-mode: multiply; }
+  .post-back { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  .post-msg { font-family: var(--hand); font-weight: 700; font-size: 21px; line-height: 1.12; }
+  .post-msg p { margin: 0 0 4px; }
+  .post-msg .sign { color: var(--pond); font-size: 24px; text-align: right; margin-top: 4px; }
+  .post-addr { border-left: 2px solid rgba(58,46,38,.25); padding-left: 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; }
+  .post-addr span { font-family: var(--hand); font-weight: 600; font-size: 17px; line-height: 1; border-bottom: 1.5px solid rgba(58,46,38,.3); padding-bottom: 3px; color: var(--ink-soft); }
+  .win-actions { display: flex; align-items: center; gap: 18px; animation: rise .5s .45s both; }
 
-  /* Win */
-  #win { display: flex; align-items: center; justify-content: center; background: rgba(40,60,70,.22); }
-  #win .card { width: min(86vw, 340px); }
-  .win-title { margin: 0; font-size: 34px; font-weight: 900; }
-  .win-sub { margin: 2px 0 0; font-weight: 800; color: #8a8079; }
-  .stars { font-size: 50px; margin: 10px 0 2px; letter-spacing: 4px; }
-  .stars span { display: inline-block; animation: starIn .5s cubic-bezier(.2,1.6,.4,1) backwards; }
-  .stars span.off { filter: grayscale(1); opacity: .25; }
-  .stars span:nth-child(2) { animation-delay: .15s; } .stars span:nth-child(3) { animation-delay: .3s; }
-  @keyframes starIn { from { transform: scale(0) rotate(-40deg); } }
-  .win-info { display: flex; justify-content: center; gap: 18px; margin: 8px 0 16px; font-weight: 800; color: #6f6760; font-size: 14px; }
-  .win-info b { display: block; color: var(--ink); font-size: 20px; }
-  .win-actions { display: flex; flex-direction: column; gap: 10px; }
+  /* ===== SHOP: sticker sheet ===== */
+  #shop { display: flex; align-items: center; justify-content: center; background: rgba(40,32,26,.35); transition: opacity .3s; padding: 16px; }
+  #shop.hide { opacity: 0; }
+  .sheet { position: relative; width: min(94vw, 420px); max-height: 86vh; display: flex; flex-direction: column; border-radius: 18px; padding: 18px 14px 16px; pointer-events: auto;
+    background: var(--grain), radial-gradient(circle, rgba(58,46,38,.08) 1.2px, transparent 1.6px) 0 0 / 14px 14px, #e6f3f6; box-shadow: 5px 7px 0 rgba(58,46,38,.3); transform: rotate(1deg); }
+  #shop:not(.hide) .sheet { animation: tossIn .55s cubic-bezier(.2,1.3,.4,1) both; }
+  .sheet .tape { top: -10px; left: 30px; transform: rotate(-8deg); }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin: 0 4px 8px; }
+  .sheet-head h2 { margin: 0; font-family: var(--hand); font-size: 42px; line-height: 1; font-weight: 700; }
+  .stickers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 4px; overflow-y: auto; padding: 6px 2px; }
+  .sticker { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 2px; min-height: 104px; transition: transform .15s; }
+  .sticker svg { width: 84px; height: 70px; filter: drop-shadow(2px 3px 0 rgba(58,46,38,.22)); transition: transform .2s; }
+  .sticker:active svg { transform: scale(.94) rotate(-4deg); }
+  .sticker.on svg { transform: rotate(-6deg) scale(1.06); }
+  .sticker .sn { font-size: 14px; line-height: 1.1; text-align: center; }
+  .sticker .sr { font-family: var(--hand); font-weight: 700; font-size: 17px; line-height: 1; color: var(--ink-soft); display: flex; align-items: center; gap: 2px; }
+  .sticker .sr svg { width: 14px; height: 14px; filter: none; transform: none; }
+  .sticker.on .sr { color: var(--pond); }
+  .sticker.locked .sn { color: rgba(58,46,38,.4); }
+  .sticker.locked svg { filter: none; }
+  .sticker.shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-5px) rotate(-3deg);} 75% { transform: translateX(5px) rotate(3deg);} }
+  .sheet-foot { display: flex; justify-content: center; margin-top: 10px; }
 
-  /* Skins */
-  #shop { display: flex; align-items: center; justify-content: center; background: rgba(40,60,70,.3); }
-  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; overflow-y: auto; padding: 4px; }
-  .skin { background: #fff; border-radius: 16px; padding: 10px 6px 8px; box-shadow: 0 4px 0 rgba(45,42,50,.14); display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 800; font-size: 13px; border: 3px solid transparent; }
-  .skin.equipped { border-color: var(--leaf); }
-  .skin.locked .swatch { filter: grayscale(.8) brightness(.9); opacity: .55; }
-  .skin.shake { animation: shake .3s; }
-  @keyframes shake { 25% { transform: translateX(-5px);} 75% { transform: translateX(5px);} }
-  .swatch { width: 54px; height: 44px; border-radius: 50% 50% 44% 44%; position: relative; margin-top: 6px; }
-  .swatch::before, .swatch::after { content: ""; position: absolute; top: -7px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 5px var(--c), inset 4px 0 0 9px #222; }
-  .swatch::before { left: 6px; } .swatch::after { right: 6px; }
-  .skin .req { font-size: 12px; color: #8a8079; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+  @media (min-height: 760px) { .note-goal { font-size: 28px; } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<svg id="pull" aria-hidden="true"></svg>
 
+<!-- TITLE: an admission ticket -->
 <div id="title" class="layer">
-  <div class="logo">
-    <h1>FROG'S<span>DAY OUT</span></h1>
-    <p>A tiny frog in a very big world</p>
+  <div class="admit">
+    <div class="admit-body">
+      <span class="hole"></span>
+      <div class="admit-kicker">ADMIT ONE · VERY SMALL FROG</div>
+      <h1><small>Frog's</small>Day Out</h1>
+      <div class="admit-tag">a tiny frog in a very big world</div>
+      <div class="admit-no">No. 000001 · valid all day · no refunds</div>
+    </div>
+    <div class="admit-stub">
+      <span class="stub-v">ADMIT ONE</span>
+      <div class="stub-stat"><span data-icon="star"></span><span id="titleStars">0</span><br><small style="font-size:15px">/24</small></div>
+      <div class="stub-stat"><span data-icon="fly"></span><span id="titleFlies">0</span><br><small style="font-size:15px">/8</small></div>
+    </div>
   </div>
   <div class="title-bottom">
-    <span class="pill">⭐ <span id="titleStars">0</span> / 24 &nbsp;·&nbsp; ✨ <span id="titleFlies">0</span> / 8</span>
-    <button class="btn primary" id="playBtn">Play</button>
-    <div class="row">
-      <button class="btn" id="skinsBtn">🐸 Skins</button>
-      <button class="btn" id="muteBtn">🔊 Sound</button>
+    <button class="ticket-btn" id="playBtn">Start the day</button>
+    <div class="title-pins">
+      <div class="pin-label"><button class="pin" id="skinsBtn" aria-label="Wardrobe"><span data-icon="hanger"></span></button>wardrobe</div>
+      <div class="pin-label"><button class="pin" id="muteBtn" aria-label="Sound"><span id="muteIcon"></span></button><span id="muteLabel">sound on</span></div>
     </div>
   </div>
 </div>
 
+<!-- LEVELS: today's itinerary -->
 <div id="levels" class="layer hide">
-  <div class="card">
-    <div class="card-head">
-      <button class="round" id="levelsBack" aria-label="Back">←</button>
-      <h2>Levels</h2>
-      <span class="pill">⭐ <span id="lvStars">0</span></span>
+  <div class="notebook">
+    <div class="spiral"></div>
+    <button class="tab-back" id="levelsBack" aria-label="Back to ticket"><span data-icon="back"></span>ticket</button>
+    <div class="nb-head">
+      <div>
+        <div class="nb-day">Saturday, sunny</div>
+        <h2>Today's plan<svg viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M2 8 C 40 2, 80 11, 120 6 S 180 3, 198 7" fill="none" stroke="#d9452b" stroke-width="3" stroke-linecap="round"/></svg></h2>
+      </div>
+      <span class="star-stamp"><span data-icon="star"></span><span id="lvStars">0</span></span>
     </div>
-    <div class="lv-grid" id="lvGrid"></div>
+    <ol class="stops" id="lvGrid"></ol>
   </div>
 </div>
 
+<!-- HUD: sticky note, footprints, fly jar -->
 <div id="hud" class="layer hide">
   <div class="hud-top">
-    <button class="round" id="hudBack" aria-label="Levels">←</button>
-    <div class="goal">
-      <div class="lvname" id="hudLevel">Level 1 · Snack Time</div>
-      <div class="gtext" id="hudGoal">Hop onto the cupcake</div>
-    </div>
-    <button class="round" id="hudReset" aria-label="Restart level">↻</button>
-  </div>
-  <div class="hud-sub">
-    <span class="pill">🐾 Hops <b id="hudHops">0</b> · par <span id="hudPar">1</span></span>
-    <span class="pill" id="hudFly">✨ ?</span>
-  </div>
-</div>
-
-<div id="hint"><span class="hand">👆</span><br>Drag back &amp; let go to hop</div>
-<div id="toast"></div>
-
-<div id="win" class="layer hide">
-  <div class="card">
-    <h2 class="win-title" id="winTitle">Ribbiting!</h2>
-    <p class="win-sub" id="winSub">Level 1 complete</p>
-    <div class="stars" id="winStars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
-    <div class="win-info">
-      <div>Hops<b id="winHops">1</b></div>
-      <div>Par<b id="winPar">1</b></div>
-      <div>Golden fly<b id="winFly">—</b></div>
-    </div>
-    <div class="win-actions">
-      <button class="btn primary" id="nextBtn">Next level</button>
-      <div class="row">
-        <button class="btn" id="replayBtn">↻ Replay</button>
-        <button class="btn" id="winLevels">Levels</button>
+    <button class="pin hud-pin" id="hudBack" aria-label="Back to today's plan"><span data-icon="list"></span></button>
+    <div class="note-wrap">
+      <span class="tape"></span>
+      <div class="note" id="note">
+        <div class="note-stop" id="hudLevel">Stop 1 · 9:00 am</div>
+        <div class="note-goal"><span id="hudGoal">Hop onto the cupcake</span><svg class="strike" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M2 22 C 20 14, 30 28, 50 19 S 80 13, 98 21 M4 28 C 30 22, 60 30, 96 24" fill="none" stroke="#d9452b" stroke-width="3.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></div>
       </div>
     </div>
+    <button class="pin hud-pin" id="hudReset" aria-label="Restart this stop"><span data-icon="reset"></span></button>
+  </div>
+  <div class="hud-bottom">
+    <div class="tally">
+      <span class="tape pink"></span>
+      <div class="feet" id="hudFeet"></div>
+      <div class="tally-label" id="hudHops">0 hops · par 1</div>
+    </div>
+    <div id="hudFly" class="jar" aria-label="Golden fly jar"></div>
   </div>
 </div>
 
-<div id="shop" class="layer hide">
-  <div class="card">
-    <div class="card-head">
-      <span style="width:46px"></span>
-      <h2>Skins</h2>
-      <span class="pill">⭐ <span id="shopStars">0</span></span>
+<div id="hint"><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M60 12 L60 52" stroke="#fbf4e4" stroke-width="4" stroke-dasharray="4 7" stroke-linecap="round"/><g class="finger"><circle cx="60" cy="14" r="11" fill="#d9452b" stroke="#3a2e26" stroke-width="3"/></g></svg><div class="scrap">pull back &amp; let go!</div></div>
+<div id="toast"></div>
+
+<!-- WIN: a postcard home -->
+<div id="win" class="layer hide">
+  <div class="postcard">
+    <div class="photo"><img id="winPhoto" alt="Snapshot of the moment you finished this stop"><div class="photo-caption" id="winCaption">Greetings from<br>Snack Time!</div></div>
+    <div class="stamp"><div class="stamp-in"><span id="stampFace"></span><div class="stamp-stars" id="winStars"></div><span class="stamp-val">FROG POST 1¢</span></div></div>
+    <svg class="postmark" viewBox="0 0 96 70" aria-hidden="true"><circle cx="34" cy="35" r="27" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="34" cy="35" r="21" fill="none" stroke="currentColor" stroke-width="1.2"/><text x="34" y="31" text-anchor="middle" font-family="Bagel Fat One, sans-serif" font-size="8" fill="currentColor">DAY OUT</text><text id="pmStop" x="34" y="43" text-anchor="middle" font-family="Bagel Fat One, sans-serif" font-size="9" fill="currentColor">STOP 1</text><path d="M60 22 q6 -5 12 0 t12 0 t12 0 M60 32 q6 -5 12 0 t12 0 t12 0 M60 42 q6 -5 12 0 t12 0 t12 0 M60 52 q6 -5 12 0 t12 0 t12 0" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <div class="post-back">
+      <div class="post-msg" id="winMsg"></div>
+      <div class="post-addr"><span>To: whoever's</span><span>holding the phone</span><span>The Big World</span></div>
     </div>
-    <div class="grid3" id="skinGrid"></div>
-    <div style="margin-top:14px"><button class="btn primary" id="shopClose">Done</button></div>
+  </div>
+  <div class="win-actions">
+    <div class="pin-label"><button class="pin" id="replayBtn" aria-label="Play this stop again"><span data-icon="reset"></span></button>again</div>
+    <button class="ticket-btn" id="nextBtn">Next stop</button>
+    <div class="pin-label"><button class="pin" id="winLevels" aria-label="Today's plan"><span data-icon="list"></span></button>plan</div>
+  </div>
+</div>
+
+<!-- SHOP: sticker sheet wardrobe -->
+<div id="shop" class="layer hide">
+  <div class="sheet">
+    <span class="tape yellow"></span>
+    <div class="sheet-head"><h2>Wardrobe</h2><span class="star-stamp"><span data-icon="star"></span><span id="shopStars">0</span></span></div>
+    <div class="stickers" id="skinGrid"></div>
+    <div class="sheet-foot"><button class="ticket-btn" id="shopClose">Looking good</button></div>
   </div>
 </div>
 
